@@ -22,7 +22,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 HOST = "plafrim"
-LOG_DIRS = ["/beegfs/$USER/bachue/slurm/logs", "$HOME/canopy/slurm/logs"]  # (on PlaFRIM)
+LOG_DIRS = ["/beegfs/$USER/bachue/slurm/logs", "/beegfs/$USER/bachue_insect/slurm/logs",
+            "$HOME/canopy/slurm/logs"]  # (on PlaFRIM)
 LOG_DAYS = 8  # (age of the logs read)
 # charter: on the working days, from DAY_START to DAY_END, at most CHARTER_HOURS hours on all the cores of a sub-cluster
 DAY_START, DAY_END, CHARTER_HOURS = 9, 19, 5

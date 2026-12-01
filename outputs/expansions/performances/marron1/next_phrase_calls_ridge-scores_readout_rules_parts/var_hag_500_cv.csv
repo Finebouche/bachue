@@ -1,0 +1,16 @@
+rule,ridge,epochs,cv_accuracy,condition,network_size
+ridge:scores,1e-10,,0.8538979248457655,var_hag,500
+ridge:scores,1e-09,,0.8538979248457655,var_hag,500
+ridge:scores,1e-08,,0.854271826509628,var_hag,500
+ridge:scores,1e-07,,0.854271826509628,var_hag,500
+ridge:scores,1e-06,,0.8558609085810431,var_hag,500
+ridge:scores,1e-05,,0.8562348102449056,var_hag,500
+ridge:scores,0.0001,,0.8553935315012152,var_hag,500
+ridge:scores,0.001,,0.8553000560852496,var_hag,500
+ridge:scores,0.01,,0.8546457281734904,var_hag,500
+ridge:scores,0.1,,0.8538979248457655,var_hag,500
+ridge:scores,1.0,,0.8525892690222472,var_hag,500
+ridge:scores,10.0,,0.8526827444382128,var_hag,500
+ridge:scores,100.0,,0.8522153673583848,var_hag,500
+ridge:scores,1000.0,,0.8493176294634511,var_hag,500
+ridge:scores,10000.0,,0.8323985791736773,var_hag,500

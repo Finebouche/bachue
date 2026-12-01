@@ -37,7 +37,8 @@ from bachue.models.reservoirs import PURE_MODELS
 
 # (and the former kinds of expansions, partial_order2 and kernels, read when copied from an older checkout)
 KINDS = ("expansions", "learning_rules", "readout_window", "partial_order2", "kernels")
-RULES = ("ridge", "nlms", "eh_np_local", "neh")  # (the rules of the page, among those of the references)
+RULES = ("ridge", "nlms", "eh_np_local", "neh", "lms", "rls")  # (the rules of the page, among those of the references;
+# lms and rls: on the states alone only)
 FIGURE = OUTPUTS_DIR.parent / "visualisations" / "résultats" / "selections_hpo.html"
 # rows of the cross-validation of each dataset (the prediction points of the train songs, the train instances: the standard
 # error of an accuracy in the page) and number of outputs (the products of the selection "scores")
