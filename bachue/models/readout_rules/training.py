@@ -15,10 +15,14 @@ from bachue.models.readout_rules.eh_dual import KernelEH
 from bachue.models.readout_rules.eh_numpy import version_options
 from bachue.models.readout_rules.lms import LMS
 from bachue.models.readout_rules.lms_dual import KernelLMS
+from bachue.models.readout_rules.partial_ridge import PartialRidge
 from bachue.models.readout_rules.rls import RLS
 from bachue.models.readout_rules.ridge_readouts import fitted_readouts
+from bachue.models.readout_rules.uniform_ridge import UniformRidge
 
 NORMALIZED_RULES = ("nlms", "neh")  # (the rules which can read the monomials of the state: order > 1, with ridge)
+# (the rules solved at once, without epochs: all their configurations from a single fit, in one process)
+SOLVED_RULES = ("ridge", "partial_ridge", "uniform_ridge")
 
 
 def normalized(hyper, rows, states, fit):
@@ -38,6 +42,8 @@ def rule_inputs(label):
     (the monomials of the states up to degree order: ridge and NORMALIZED_RULES) or "<rule>:<selection>" (order 1, the
     states and the products of a selection of monomial_selection, e.g. "nlms:pca:64"; selection None otherwise)."""
     rule, _, inputs = label.partition(":")
+    if inputs and rule in ("partial_ridge", "uniform_ridge"):
+        raise ValueError(f"{label}: {rule} reads the states only")
     if inputs and not inputs.isdigit():
         return rule, 1, inputs
     order = int(inputs or 1)
@@ -69,11 +75,15 @@ def selected_rows(selection, all_rows, fit, moments, seed):
 
 
 _generalized = {}  # (the last generalized ridge readout fitted, solved again for each coefficient: its key and itself)
+_decomposed = {}  # (the last partial or uniform ridge readout fitted, solved again for each penalty: its key and itself)
 
 
 def trained(rule, hyper, rows, fit, rng, epochs, order=1, selected=False):
     """Yields (epochs, readout) of the rule trained on the rows of the songs fit (order > 1: on the monomials of the
-    rows up to degree order): the ridge readout (epochs None), or the online readout after each number of epochs of
+    rows up to degree order): the ridge readout, the partial ridge readout (hyper["unpenalized"] first principal
+    directions without penalty) or the uniform ridge readout (the coefficient of each principal direction drawn
+    between hyper["ridge_low"] and hyper["ridge_high"] with the law hyper["law"], the draws of the seed 0) (epochs
+    None), or the online readout after each number of epochs of
     epochs (the same node, trained further), until it diverges (non-finite weights: stopped after the next number of
     epochs, its scores NaN). selected: the rows of a selection (ridge: a single fit for all the coefficients)."""
     if rule == "ridge":
@@ -85,6 +95,16 @@ def trained(rule, hyper, rows, fit, rng, epochs, order=1, selected=False):
         if _generalized.get("key") != key:  # (a single fit for all the coefficients of the same rows)
             _generalized.update(key=key, readout=GeneralizedRidge(order=order).fit(*data))
         yield None, _generalized["readout"].set_ridge(hyper["ridge"])
+        return
+    if rule in ("partial_ridge", "uniform_ridge"):
+        data = (np.vstack([rows[w][0] for w in fit]), np.vstack([rows[w][1] for w in fit]))
+        key = (rule, data[0].shape, float(data[0].sum()), float(data[0][:, 0] @ data[0][:, -1]))
+        if _decomposed.get("key") != key:  # (a single decomposition for all the penalties of the same rows)
+            _decomposed.update(key=key, readout=(PartialRidge() if rule == "partial_ridge" else UniformRidge()).fit(*data))
+        if rule == "partial_ridge":
+            yield None, _decomposed["readout"].set_penalty(hyper["ridge"], hyper["unpenalized"])
+        else:
+            yield None, _decomposed["readout"].set_bounds(hyper["ridge_low"], hyper["ridge_high"], hyper["law"])
         return
     mean_norm = np.mean(np.concatenate([np.sum(rows[w][0] ** 2, axis=1) for w in fit])) + 1  # (with the bias)
     # (JAX rules: the rows of all the songs fit, the songs in the order of rng at each epoch, as one pass over them)

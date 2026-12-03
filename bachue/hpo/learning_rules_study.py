@@ -6,6 +6,9 @@ for their description): one study per rule, so that the rules are compared on re
 Rule of the study: BACHUE_STUDY_RULE (studies "next_phrase_calls_[leak_]<rule>_<model>_<size>",
 "<rule>-order2" for the rules on all the monomials of degree 2), on the states:
   - "lms" (LMS), "nlms" (normalized LMS), "rls" (recursive least squares);
+  - "partial_ridge": the ridge regression whose first principal directions are not penalized
+    (bachue.models.readout_rules.partial_ridge); "uniform_ridge": the ridge regression with a coefficient for each
+    principal direction, drawn from a uniform or a log-uniform law (bachue.models.readout_rules.uniform_ridge);
   - the versions of the exploratory Hebbian rule: "eh" (Hoerzer et al. 2014), "eh_np", "eh_np_local", "neh";
   - or on the state and all its monomials of degree 2 (the generalized readout of Ohkubo & Inubushi 2024): "ridge:2"
     (ridge regression), "nlms:2" and "neh:2" (in dual form).
@@ -19,7 +22,10 @@ fold), the amplitude of the exploration noise of EH ("readout:noise", log-unifor
 alpha of RLS (initial P = I / alpha, "readout:alpha", log-uniform in RULE_ALPHAS, one epoch). Objective: the
 out-of-fold accuracy of the next phrase in the 3-fold cross-validation by song on the train songs; the other
 hyperparameters of the rule (number of epochs, up to HPO_MAX_EPOCHS; normalization of the inputs of RLS; the ridge
-coefficient of "ridge:2") are chosen in this cross-validation (bachue.hpo.learning_rules_study.choose; user attribute
+coefficient of "ridge:2"; the ridge coefficient and the number of unpenalized directions of "partial_ridge", among
+RIDGES and UNPENALIZED; the law of the coefficients of "uniform_ridge" and their bounds, the highest among RIDGES
+and the lowest a fraction of it among LOW_FRACTIONS (uniform law) or LOW_DECADES decades below it (log-uniform law))
+are chosen in this cross-validation (bachue.hpo.learning_rules_study.choose; user attribute
 "readout_rule" of the trial).
 
 Usage (BACHUE_TASK=next_phrase BACHUE_WITH_CALLS=1 BACHUE_SEARCH_READOUT=0 BACHUE_STUDY_RULE=<rule> [BACHUE_LEAKY_RESERVOIRS=1]):
@@ -36,7 +42,7 @@ from bachue.common import RIDGES, pretrain_phrases
 from bachue.datasets.benchmarks import instance_data
 from bachue.hpo.studies import CV_SEED, FOLD_SEED, reservoir_parameters, run_study
 from bachue.models.product_selection import RIDGES_STD
-from bachue.models.readout_rules.training import normalized, rule_inputs, rule_order, selected_rows, trained
+from bachue.models.readout_rules.training import SOLVED_RULES, normalized, rule_inputs, rule_order, selected_rows, trained
 from bachue.models.reservoirs import build
 from bachue.settings import HPO_RULE, N_FOLDS, TASK, env
 from bachue.tasks.next_phrase import BASE_READOUT, song_data
@@ -56,6 +62,12 @@ EH_NOISE = 0.5  # (the paper's)
 NLMS_RATES = [0.03, 0.1, 0.3]  # (normalized per row: c / (||x||^2 + 1))
 NEH_RATES = [0.01, 0.03, 0.1]
 NEH_NOISES = [0.5, 1.5]
+# (partial_ridge: numbers of first principal directions without penalty; 0 is the ridge regression, the rule "ridge")
+UNPENALIZED = [1, 2, 4, 8, 16, 32, 64, 128, 256]
+# (uniform_ridge: lowest coefficient of the principal directions; uniform law: as a fraction of the highest, 1 is the
+# rule "ridge"; log-uniform law: this number of decades below the highest, 0 is the rule "ridge")
+LOW_FRACTIONS = [0.0, 0.1, 0.5]
+LOW_DECADES = [1, 2, 4, 8]
 JOBS = int(env("BACHUE_RULE_PROCESSES", "1"))  # processes training the configurations
 EPOCHS = [1, 3, 10, 30, 100, 300, 1000, 3000]  # (scores of the online rules after these numbers of epochs, the same run)
 RLS_EPOCHS = [1]
@@ -74,7 +86,8 @@ def configurations(rule, rate=None, max_epochs=None, noise=None, alpha=None, sel
     """[(hyperparameters, epochs)] of a rule: a run of the online rules for each hyperparameters, scored after each
     number of epochs of EPOCHS (at most max_epochs) (LMS and EH: the learning rates of the grid, or the single one
     rate; EH: the exploration noise EH_NOISE, or noise; RLS: the grid of NORMALIZATIONS and RLS_ALPHAS, or the single
-    alpha with centered inputs). With a selection of products (inputs already standardized): no normalization, the
+    alpha with centered inputs; partial_ridge: the grid of UNPENALIZED and RIDGES; uniform_ridge: the uniform law with
+    LOW_FRACTIONS and RIDGES, and the log-uniform law with LOW_DECADES and RIDGES). With a selection of products (inputs already standardized): no normalization, the
     ridge coefficients RIDGES_STD."""
     if selection:
         if rule == "ridge":
@@ -86,6 +99,11 @@ def configurations(rule, rate=None, max_epochs=None, noise=None, alpha=None, sel
     epochs = [e for e in EPOCHS if max_epochs is None or e <= max_epochs]
     if rule == "ridge":
         return [(dict(ridge=float(r)), [None]) for r in RIDGES]
+    if rule == "partial_ridge":
+        return [(dict(ridge=float(r), unpenalized=k), [None]) for k in UNPENALIZED for r in RIDGES]
+    if rule == "uniform_ridge":
+        return ([(dict(law="uniform", ridge_low=float(f * r), ridge_high=float(r)), [None]) for f in LOW_FRACTIONS for r in RIDGES]
+                + [(dict(law="log_uniform", ridge_low=float(r / 10.0 ** d), ridge_high=float(r)), [None]) for d in LOW_DECADES for r in RIDGES])
     if rule == "rls":
         if alpha:
             return [(dict(normalization="center", alpha=float(alpha)), RLS_EPOCHS)]
@@ -144,11 +162,11 @@ def choose(model, params, size, songs, train_songs, frame, classes, readout, rul
         all_states, all_rows, moments = song_data(reservoirs, songs, fit + val, readout, classes,
                                                   frame_songs_of(rules, fit))
         true = np.concatenate([songs[w]["next"] for w in val])
-        groups = []  # (the configurations of a ridge rule together, one group per configuration of the online rules)
+        groups = []  # (the configurations of a solved rule together, one group per configuration of the online rules)
         for label in rules:
             tasks = [(label, c, hyper, epochs) for c, (hyper, epochs)
                      in enumerate(label_configurations(label, rate, max_epochs, noise, alpha))]
-            groups += [tasks] if rule_order(label)[0] == "ridge" else [[task] for task in tasks]
+            groups += [tasks] if rule_order(label)[0] in SOLVED_RULES else [[task] for task in tasks]
         for counts in Parallel(n_jobs=min(JOBS, len(groups)))(
                 delayed(configuration_counts)(tasks, all_rows, all_states, fit, val, true, classes, k, moments)
                 for tasks in groups):
@@ -168,7 +186,7 @@ def choose(model, params, size, songs, train_songs, frame, classes, readout, rul
 
 
 # ---- rules study
-RULES = ("lms", "nlms", "rls", "eh", "eh_np", "eh_np_local", "neh", "ridge:2", "nlms:2", "neh:2")
+RULES = ("lms", "nlms", "rls", "partial_ridge", "uniform_ridge", "eh", "eh_np", "eh_np_local", "neh", "ridge:2", "nlms:2", "neh:2")
 # range of the normalized learning rate of the online rules (readout_rules: c / mean ||x||^2, LMS stable below 2)
 # (nlms, neh: normalized by row, c / (||x||^2 + 1), NLMS stable below 2; the same ranges on the monomials, "<rule>:<n>")
 RULE_RATES = {"lms": (1e-3, 0.3), "eh": (1e-2, 1.0), "eh_np": (1e-2, 1.0), "eh_np_local": (1e-2, 1.0),
@@ -206,11 +224,11 @@ def choose_on_instances(model, params, size, data, rules, rate=None, max_epochs=
         fit, val = [int(i) for i in fit], [int(i) for i in val]
         reservoirs = build(model, params, size, np.array([inputs[i] for i in fit[:500]], dtype=object))
         all_states, all_rows = instance_data(reservoirs, inputs, data.Y_train)
-        groups = []  # (the configurations of a ridge rule together, one group per configuration of the online rules)
+        groups = []  # (the configurations of a solved rule together, one group per configuration of the online rules)
         for label in rules:
             tasks = [(label, c, hyper, epochs) for c, (hyper, epochs)
                      in enumerate(label_configurations(label, rate, max_epochs, noise, alpha))]
-            groups += [tasks] if rule_order(label)[0] == "ridge" else [[task] for task in tasks]
+            groups += [tasks] if rule_order(label)[0] in SOLVED_RULES else [[task] for task in tasks]
         for counts in Parallel(n_jobs=min(JOBS, len(groups)))(
                 delayed(configuration_counts)(tasks, all_rows, all_states, fit, val, labels[val], classes, k)
                 for tasks in groups):

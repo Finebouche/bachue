@@ -21,7 +21,9 @@ evaluations and the analyses are separate.
   `bachue/datasets/datasets/marron1/annotations/` (from our computer to PlaFRIM, for instance).
 - `bachue/models/`: the reservoirs, from hag (`reservoirs.py`); the rules which train a readout, `readout_rules/` (LMS
   and NLMS, recursive least squares with the bias as the weight of a constant input, the exploratory Hebbian rule and
-  its versions, their dual forms on the monomials, the ridge readouts (`ridge_readouts.py`), the generalized readout
+  its versions, their dual forms on the monomials, the ridge readouts (`ridge_readouts.py`), the ridge readout whose
+  first principal directions are not penalized (`partial_ridge.py`) and the one with a coefficient drawn from a uniform
+  or a log-uniform law for each principal direction (`uniform_ridge.py`), the generalized readout
   of order 2 (`generalized_readout.py`), the
   ridge regression on a kernel (`kernel_ridge.py`), and `training.py`: a readout trained by a rule from its label
   `<rule>`, `<rule>:2` or `<rule>:<selection>`); the selections of products of degree 2 (`product_selection.py`: random pairs, principal components, linear scores,
@@ -29,7 +31,7 @@ evaluations and the analyses are separate.
 - `bachue/tasks/`: the prediction of the next phrase (`next_phrase.py`: prediction points, readouts, metrics), the
   phrase boundaries, and the classification of instances.
 - `bachue/hpo/`: the hyperparameters. One file per study of the reservoirs (Optuna): `readout_window_study.py` (the readout:
-  last, mean, tail, tail_mean, all; `BACHUE_STUDY_READOUT`), `learning_rules_study.py` (LMS, NLMS, RLS, the versions of EH,
+  last, mean, tail, tail_mean, all; `BACHUE_STUDY_READOUT`), `learning_rules_study.py` (LMS, NLMS, RLS, the partial and the uniform ridge, the versions of EH,
   and all the monomials of order 2: `ridge:2`, `nlms:2`, `neh:2`; `BACHUE_STUDY_RULE`), `partial_order2_study.py`
   (a rule on selected products: `nlms:pca:64`, `ridge:random_pairs:2080`, ...), their shared parts in `studies.py`
   (search space of the reservoirs, run of a study). The other modules choose the hyperparameters of the readouts by

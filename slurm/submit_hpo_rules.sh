@@ -13,7 +13,9 @@
 # caches (the compute nodes have no internet):
 #   [RULES="ridge lms eh_np_local rls nlms neh ridge:2 nlms:2 neh:2"] [PURE="mean_hag var_hag random_ee random_ei"] \
 #   [SIZES="500 1000"] [LEAKS="0 1"] [DATASETS="marron1"] [N_TRIALS=400] [MAX_EPOCHS=3000] [BEGIN=20:00] \
-#   [MAX_RUNNING=30] bash slurm/submit_hpo_rules.sh
+#   [MAX_RUNNING=30] [EVALUATE=1] [AFTER=<job>] bash slurm/submit_hpo_rules.sh
+# (other rules of bachue.hpo.learning_rules_study: "partial_ridge", "uniform_ridge", ...; EVALUATE=0: the studies and their merge only,
+# without the final evaluations; AFTER: the studies start once this job has ended, e.g. the job array of other studies)
 # DATASETS: "marron1" (the next phrase of the canary songs) and classification datasets of hag ("JapaneseVowels": the
 # last state of each instance; its data in bachue/datasets/datasets/JapaneseVowels, downloaded before, the compute nodes having
 # no internet; their final evaluations: those of the rules on selected products "<rule>:<selection>" only). After the
@@ -41,6 +43,9 @@ CONSTRAINT=${CONSTRAINT:-zonda|suroit|bora}
 TIME=${TIME:-3-00:00:00}
 BEGIN=${BEGIN:-20:00}
 MAX_RUNNING=${MAX_RUNNING:-30}
+EVALUATE=${EVALUATE:-1}
+ORDER=()
+if [ -n "${AFTER:-}" ]; then ORDER=(--dependency=afterany:$AFTER); fi
 cd "$(dirname "$0")/.."
 mkdir -p slurm/logs slurm/tasks
 for dataset in "${DATASETS[@]}"; do
@@ -77,7 +82,7 @@ done > "$TASKS"
 n=$(wc -l < "$TASKS")
 array=$(BACHUE_TASK=next_phrase BACHUE_WITH_CALLS=1 BACHUE_SEARCH_READOUT=0 BACHUE_N_TRIALS=$N_TRIALS \
     BACHUE_STUDY_MAX_EPOCHS=$MAX_EPOCHS \
-    sbatch --parsable --constraint="$CONSTRAINT" --begin="$BEGIN" --array=0-$((n - 1))%$MAX_RUNNING "${RESOURCES[@]}" \
+    sbatch --parsable --constraint="$CONSTRAINT" --begin="$BEGIN" "${ORDER[@]}" --array=0-$((n - 1))%$MAX_RUNNING "${RESOURCES[@]}" \
     --time=$TIME --job-name=hpo-rules --export=ALL,BACHUE_TASK_FILE="$TASKS",BACHUE_WORKERS=$WORKERS \
     slurm/canary.sbatch)
 echo "studies: job array $array ($n studies, $MAX_RUNNING at once, from $BEGIN; $TASKS)"
@@ -85,6 +90,7 @@ echo "studies: job array $array ($n studies, $MAX_RUNNING at once, from $BEGIN; 
 SIZE_LIST=$(IFS=,; echo "${SIZES[*]}")
 EVALUATIONS="bash slurm/merge_studies.sh; "
 for dataset in "${DATASETS[@]}"; do for leak in "${LEAKS[@]}"; do for rule in "${RULES[@]}"; do
+    [ "$EVALUATE" = 1 ] || continue
     if [ "$rule" = ridge ]; then  # (the linear ridge readout: on the songs only, slurm/submit_next_phrase.sh)
         [ "$dataset" = marron1 ] || continue
         EVALUATIONS+="BACHUE_TASK=next_phrase BACHUE_WITH_CALLS=1 BACHUE_LEAKY_RESERVOIRS=$leak MAX_RUNNING=2"
@@ -99,5 +105,5 @@ done; done; done
 evaluation=$(sbatch --parsable --constraint="$CONSTRAINT" --cpus-per-task=1 --mem=4G --time=02:00:00 \
     --dependency=afterany:$array --job-name=submit-rule-evaluations --output=slurm/logs/%x-%j.out \
     --wrap="$EVALUATIONS")
-echo "merge of the studies, then final evaluations (one submit_readout_rules.sh or submit_next_phrase.sh per dataset," \
-    "rule and leak): job $evaluation, after $array"
+echo "merge of the studies, then (EVALUATE=1) final evaluations (one submit_readout_rules.sh or submit_next_phrase.sh" \
+    "per dataset, rule and leak): job $evaluation, after $array"
