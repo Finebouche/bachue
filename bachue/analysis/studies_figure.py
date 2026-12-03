@@ -1,6 +1,6 @@
 """
 Figure of the studies of the rules on selected products (bachue.hpo.partial_order2_study):
-visualisations/résultats/selections_hpo.html, the best cross-validation accuracy of each study by selection and
+visualisations/résultats/regles_et_selections.html, the best cross-validation accuracy of each study by selection and
 by rule, for a dataset, a reservoir, a size and a leak chosen in the page; a study with less than N_TRIALS completed
 trials is drawn with a dashed outline. Its two references, for the rules RULES of the page:
   - "linear": the rule on the states alone (the studies "<rule>" of bachue.hpo.learning_rules_study, and for ridge
@@ -39,7 +39,7 @@ from bachue.models.reservoirs import PURE_MODELS
 KINDS = ("expansions", "learning_rules", "readout_window", "partial_order2", "kernels")
 RULES = ("ridge", "nlms", "eh_np_local", "neh", "lms", "rls")  # (the rules of the page, among those of the references;
 # lms and rls: on the states alone only)
-FIGURE = OUTPUTS_DIR.parent / "visualisations" / "résultats" / "selections_hpo.html"
+FIGURE = OUTPUTS_DIR.parent / "visualisations" / "résultats" / "regles_et_selections.html"
 # rows of the cross-validation of each dataset (the prediction points of the train songs, the train instances: the standard
 # error of an accuracy in the page) and number of outputs (the products of the selection "scores")
 ROWS = {"marron1": 10698, "japanese_vowels": 270, "insect_sound": 25000}  # (marron1: one row per prediction point, calls and the point before

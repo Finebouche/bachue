@@ -42,7 +42,7 @@ evaluations and the analyses are separate.
   on the datasets of hag: `python -m bachue.performances.hag_benchmarks_evaluation JapaneseVowels random_ee 10`) and
   `phrase_boundaries_evaluation.py`.
 - `bachue/analysis/`: the paired comparisons of the results, the diagnostics of the selections, and the figure of the
-  studies of the selections (`studies_figure.py`: `visualisations/résultats/selections_hpo.html`, updated from
+  studies of the selections (`studies_figure.py`: `visualisations/résultats/regles_et_selections.html`, updated from
   the databases of the studies with `python -m bachue.analysis.studies_figure`).
 - `bachue/settings.py`: the task, its variants and the names of the studies, from the variables of the environment.
 - `slurm/`: job scripts for PlaFRIM (`submit_hpo_rules.sh`: the studies of the rules, `DATASETS="marron1 JapaneseVowels"`;

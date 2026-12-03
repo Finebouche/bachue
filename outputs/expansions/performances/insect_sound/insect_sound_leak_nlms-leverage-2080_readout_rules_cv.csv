@@ -1,0 +1,9 @@
+rule,rate,epochs,cv_accuracy,condition,network_size
+nlms:leverage:2080,0.0048570047564951,1,0.62752,random_ee,500
+nlms:leverage:2080,0.0048570047564951,3,0.6582,random_ee,500
+nlms:leverage:2080,0.0048570047564951,10,0.68052,random_ee,500
+nlms:leverage:2080,0.0048570047564951,30,0.69368,random_ee,500
+nlms:leverage:2080,0.0048570047564951,100,0.70012,random_ee,500
+nlms:leverage:2080,0.0048570047564951,300,0.70624,random_ee,500
+nlms:leverage:2080,0.0048570047564951,1000,0.70784,random_ee,500
+nlms:leverage:2080,0.0048570047564951,3000,0.71072,random_ee,500
