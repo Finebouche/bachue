@@ -1,0 +1,5 @@
+rule,normalization,alpha,epochs,cv_accuracy,condition,network_size
+rls,center,1.3762297746130998e-08,1,0.69068,mean_hag,500
+rls,center,2.572060661437752e-08,1,0.67308,random_ee,500
+rls,center,1.2126273272531685e-07,1,0.69,random_ei,500
+rls,center,1.2092731585634333e-08,1,0.69452,var_hag,500
