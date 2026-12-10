@@ -63,7 +63,7 @@ from sklearn.model_selection import KFold
 from bachue.analysis.comparisons import compare_rules
 from bachue.analysis.selection_diagnostics import selection_diagnostics
 from bachue.common import OUTPUTS_DIR, RIDGES, load_dataset, pretrain_phrases
-from bachue.hpo.learning_rules_study import JOBS as RULE_JOBS, MAX_EPOCHS as STUDY_MAX_EPOCHS, NEH_NOISES, choose as choose_rule, configurations
+from bachue.hpo.learning_rules_study import JOBS as RULE_JOBS, MAX_EPOCHS as STUDY_MAX_EPOCHS, NEH_NOISES, choose as choose_rule, configurations, frame_songs_of
 from bachue.hpo.studies import CV_SEED, FOLD_SEED
 from bachue.models.product_selection import COMPONENT_KINDS, RIDGES_STD, SIZES, Selection, UNIT_KINDS
 from bachue.models.readout_rules.training import rule_inputs as label_inputs, selected_rows, trained
@@ -344,12 +344,13 @@ STUDIES_RESULTS = f"{STUDY_PREFIX}readout_rules{env("BACHUE_EVAL_RULES_SUFFIX", 
 STUDIES_PARTS = OUTPUTS / f"{STUDIES_RESULTS}_parts"
 
 
-def study_seed_scores(label, hyper, all_data, all_states, train_songs, test_songs, true, classes, seed):
+def study_seed_scores(label, hyper, all_data, all_states, moments, train_songs, test_songs, true, classes, seed):
     """Metrics on the test songs of the rule and selection label with the hyperparameters hyper of its study, trained
-    on the train songs (the reservoirs of the seed; the selection chosen on the train songs)."""
+    on the train songs (the reservoirs of the seed; the selection chosen on the train songs; moments: those of the
+    frames of the train songs for the selection "pca_frames", from song_data, None otherwise)."""
     rule, order, selection = label_inputs(label)
     config = {key: value for key, value in hyper.items() if key != "epochs"}
-    data, inputs = selected_rows(selection, all_data, train_songs, None, seed)
+    data, inputs = selected_rows(selection, all_data, train_songs, moments, seed)
     X_test = inputs(np.vstack([all_states[w] for w in test_songs]))
     epochs = [hyper["epochs"]] if hyper["epochs"] is not None else [None]
     _, node = next(trained(rule, config, data, train_songs, np.random.default_rng([seed, 1]), epochs, order, True))
@@ -376,8 +377,9 @@ def run_studies(todo, nb_seeds):
         for seed in range(nb_seeds):
             np.random.seed(seed)
             reservoirs = build(model, params, size, pretrain_phrases(songs, train_songs, frame))
-            all_states, all_data, _ = song_data(reservoirs, songs, train_songs + test_songs, BASE_READOUT, classes)
-            seed_data.append((all_data, all_states))
+            all_states, all_data, moments = song_data(reservoirs, songs, train_songs + test_songs, BASE_READOUT, classes,
+                                                      frame_songs_of([HPO_RULE], train_songs))
+            seed_data.append((all_data, all_states, moments))
         results = Parallel(n_jobs=min(RULE_JOBS, nb_seeds))(
             delayed(study_seed_scores)(HPO_RULE, hyper, *seed_data[seed], train_songs, test_songs, true, classes, seed)
             for seed in range(nb_seeds))
