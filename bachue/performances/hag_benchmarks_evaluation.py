@@ -31,7 +31,7 @@ from sklearn.metrics import f1_score
 
 from bachue.common import OUTPUTS_DIR
 from bachue.datasets.benchmarks import instance_data, load
-from bachue.hpo.learning_rules_study import JOBS, MAX_EPOCHS, choose_on_instances
+from bachue.hpo.learning_rules_study import JOBS, MAX_EPOCHS, choose_on_instances, frame_songs_of
 from bachue.models.readout_rules.training import normalized, rule_inputs, rule_order, selected_rows, trained
 from bachue.models.reservoirs import build
 from bachue.settings import env
@@ -63,14 +63,15 @@ def choose(model, params, size, data, rules=RULES, max_epochs=MAX_EPOCHS):
 RESULTS = OUTPUTS_DIR / "hag_benchmarks" / "performances"
 
 
-def seed_scores(label, hyper, train_rows, train_states, test_states, true, seed):
+def seed_scores(label, hyper, train_rows, train_states, test_states, moments, true, seed):
     """dict(accuracy, f1_macro) on the test instances of the rule label with its chosen hyperparameters hyper, trained
-    on the train instances."""
+    on the train instances (moments: those of all the frames of the train instances for the selection "pca_frames",
+    bachue.datasets.benchmarks.instance_data, None otherwise)."""
     rule, order, selection = rule_inputs(label)
     config = {key: value for key, value in hyper.items() if key != "epochs"}
     fit, test = sorted(train_rows), sorted(test_states)
     if selection:
-        rows, inputs = selected_rows(selection, train_rows, fit, None, seed)
+        rows, inputs = selected_rows(selection, train_rows, fit, moments, seed)
         X_test = inputs(np.vstack([test_states[i] for i in test]))
     else:
         rows, normalized_states = normalized(config, train_rows, {**train_states, **{("test", i): x for i, x in
@@ -98,9 +99,10 @@ def run(dataset, model="random_ee", nb_seeds=10, rules=RULES, max_epochs=MAX_EPO
     for seed in range(nb_seeds):
         np.random.seed(seed)
         reservoirs = build(model, params, size, data.pretrain)
-        train_states, train_rows = instance_data(reservoirs, data.train, data.Y_train)
-        test_states, _ = instance_data(reservoirs, data.test, data.Y_test)
-        seed_data.append((train_rows, train_states, test_states))
+        train_states, train_rows, moments = instance_data(reservoirs, data.train, data.Y_train,
+                                                          frame_songs_of(rules, range(len(data.train))))
+        test_states, _, _ = instance_data(reservoirs, data.test, data.Y_test)
+        seed_data.append((train_rows, train_states, test_states, moments))
     tasks = [(seed, rule) for seed in range(nb_seeds) for rule in chosen]
     scores = Parallel(n_jobs=min(JOBS, len(tasks)))(
         delayed(seed_scores)(rule, chosen[rule][0], *seed_data[seed], true, seed) for seed, rule in tasks)

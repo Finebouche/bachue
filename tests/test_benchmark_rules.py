@@ -1,9 +1,9 @@
 import numpy as np
 import pytest
 
-from bachue.hpo.learning_rules_study import check_no_frames
+import bachue.datasets.benchmarks as benchmarks
 from bachue.performances.hag_benchmarks_evaluation import seed_scores
-from test_monomial_selection import data
+from test_monomial_selection import data, moments
 
 
 def instances(rng, n=900):
@@ -21,13 +21,29 @@ def test_rules_on_instances(rule, hyper):
     rng = np.random.default_rng(0)
     train_rows, train_states, _ = instances(rng)
     _, test_states, true = instances(rng, n=300)
-    linear = seed_scores(rule, hyper, train_rows, train_states, test_states, true, 0)
+    linear = seed_scores(rule, hyper, train_rows, train_states, test_states, None, true, 0)
     selected = {key: value for key, value in hyper.items() if key != "normalization"}
-    product = seed_scores(f"{rule}:residual:1", selected, train_rows, train_states, test_states, true, 0)
+    product = seed_scores(f"{rule}:residual:1", selected, train_rows, train_states, test_states, None, true, 0)
     assert linear["accuracy"] < 0.6 < product["accuracy"] and 0 <= product["f1_macro"] <= 1
 
 
-def test_selections_without_frames():
-    check_no_frames(["ridge", "nlms:pca:8"])
-    with pytest.raises(ValueError):
-        check_no_frames(["nlms:pca_frames:8"])
+def test_pca_frames_on_instances():
+    # all the principal components of the frames: all the products, among which x_0 x_1, which gives the classes
+    rng = np.random.default_rng(0)
+    train_rows, train_states, _ = instances(rng)
+    _, test_states, true = instances(rng, n=300)
+    frames = moments(np.vstack([x for x, _ in train_rows.values()]))
+    result = seed_scores("ridge:pca_frames:12", dict(ridge=1.0, epochs=None), train_rows, train_states, test_states,
+                         frames, true, 0)
+    assert result["accuracy"] > 0.6
+
+
+def test_instance_data_moments(monkeypatch):
+    # the moments of all the frames of the chosen instances, the rows their last states
+    runs = [np.arange(6.0).reshape(3, 2), np.arange(4.0).reshape(2, 2) + 10, np.ones((4, 2))]
+    monkeypatch.setattr(benchmarks, "states", lambda reservoirs, inputs: runs)
+    states, rows, frames = benchmarks.instance_data(None, [0, 1, 2], np.eye(3), [0, 2])
+    stacked = np.vstack([runs[0], runs[2]])
+    assert frames[0] == 7 and np.allclose(frames[1], stacked.sum(axis=0)) and np.allclose(frames[2], stacked.T @ stacked)
+    assert np.allclose(states[1], runs[1][-1:]) and np.allclose(rows[2][1], [[0, 0, 1]])
+    assert benchmarks.instance_data(None, [0, 1, 2], np.eye(3))[2] is None

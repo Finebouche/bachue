@@ -204,18 +204,12 @@ HPO_MAX_EPOCHS = int(env("BACHUE_STUDY_MAX_EPOCHS", 3000))
 
 
 # ---- the instances of the classification datasets (bachue.datasets.benchmarks)
-def check_no_frames(rules):
-    if frame_songs_of(rules, [0]):
-        raise ValueError("pca_frames: the moments of all the frames are not computed here")
-
-
 def choose_on_instances(model, params, size, data, rules, rate=None, max_epochs=MAX_EPOCHS, noise=None, alpha=None):
     """({rule: (hyperparameters with "epochs", accuracy of the cross-validation)}, accuracy of each configuration and
     number of epochs) on the train instances of a classification dataset data (bachue.datasets.benchmarks.load): the
     last state of each instance, a 3-fold cross-validation (reservoirs of fold k drawn with the seed CV_SEED + k, HAG
     learning on up to 500 instances of the fold), the configurations of label_configurations(rule, rate, max_epochs,
     noise, alpha)."""
-    check_no_frames(rules)
     inputs, labels = list(data.train), np.asarray(data.Y_train).argmax(axis=1)
     classes = np.arange(np.asarray(data.Y_train).shape[1])
     correct = {}
@@ -223,14 +217,14 @@ def choose_on_instances(model, params, size, data, rules, rate=None, max_epochs=
         np.random.seed(CV_SEED + k)
         fit, val = [int(i) for i in fit], [int(i) for i in val]
         reservoirs = build(model, params, size, np.array([inputs[i] for i in fit[:500]], dtype=object))
-        all_states, all_rows = instance_data(reservoirs, inputs, data.Y_train)
+        all_states, all_rows, moments = instance_data(reservoirs, inputs, data.Y_train, frame_songs_of(rules, fit))
         groups = []  # (the configurations of a solved rule together, one group per configuration of the online rules)
         for label in rules:
             tasks = [(label, c, hyper, epochs) for c, (hyper, epochs)
                      in enumerate(label_configurations(label, rate, max_epochs, noise, alpha))]
             groups += [tasks] if rule_order(label)[0] in SOLVED_RULES else [[task] for task in tasks]
         for counts in Parallel(n_jobs=min(JOBS, len(groups)))(
-                delayed(configuration_counts)(tasks, all_rows, all_states, fit, val, labels[val], classes, k)
+                delayed(configuration_counts)(tasks, all_rows, all_states, fit, val, labels[val], classes, k, moments)
                 for tasks in groups):
             for key, count in counts.items():
                 correct[key] = correct.get(key, 0) + count

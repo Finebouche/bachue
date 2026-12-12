@@ -81,9 +81,17 @@ def load(name, spectral_representation=None, step_ahead=5, data_type="normal", n
     return Benchmark(name, KINDS[name], *prepared)
 
 
-def instance_data(reservoirs, inputs, Y):
-    """({instance: its last state (1, N)}, {instance: (its last state (1, N), its one-hot label (1, classes))}): each
-    instance as a song of a single row (the songs of readout_rules), the reservoirs run from a zero state."""
-    last = [np.asarray(x[-1:], dtype=np.float64) for x in states(reservoirs, list(inputs))]
+def instance_data(reservoirs, inputs, Y, frame_instances=()):
+    """({instance: its last state (1, N)}, {instance: (its last state (1, N), its one-hot label (1, classes))},
+    moments): each instance as a song of a single row (the songs of readout_rules), the reservoirs run from a zero
+    state; moments: (number, sum (N,), Gram matrix (N, N)) of the states of all the frames of the instances of indices
+    frame_instances (the selection "pca_frames", as the frames of the songs in bachue.tasks.next_phrase.song_data),
+    None without frame_instances."""
+    runs = states(reservoirs, list(inputs))
+    last = [np.asarray(x[-1:], dtype=np.float64) for x in runs]
     Y = np.asarray(Y, dtype=np.float64)
-    return {i: x for i, x in enumerate(last)}, {i: (x, Y[i:i + 1]) for i, x in enumerate(last)}
+    moments = None
+    if len(frame_instances):
+        frames = np.vstack([np.asarray(runs[i], dtype=np.float64) for i in frame_instances])
+        moments = (len(frames), frames.sum(axis=0), frames.T @ frames)
+    return {i: x for i, x in enumerate(last)}, {i: (x, Y[i:i + 1]) for i, x in enumerate(last)}, moments

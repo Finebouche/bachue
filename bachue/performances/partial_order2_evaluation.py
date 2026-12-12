@@ -397,7 +397,7 @@ def run_studies_on_instances(todo, nb_seeds):
     (with the rate, noise and alpha of the study), then the rule trained on all the train instances and scored on the
     test instances for each seed (the protocol of bachue.performances.hag_benchmarks_evaluation)."""
     from bachue.datasets.benchmarks import instance_data, load
-    from bachue.hpo.learning_rules_study import choose_on_instances
+    from bachue.hpo.learning_rules_study import choose_on_instances, frame_songs_of
     from bachue.performances.hag_benchmarks_evaluation import seed_scores
     data = load(DATASET)
     true = np.asarray(data.Y_test).argmax(axis=1)
@@ -413,9 +413,10 @@ def run_studies_on_instances(todo, nb_seeds):
         for seed in range(nb_seeds):
             np.random.seed(seed)
             reservoirs = build(model, params, size, data.pretrain)
-            train_states, train_rows = instance_data(reservoirs, data.train, data.Y_train)
-            test_states, _ = instance_data(reservoirs, data.test, data.Y_test)
-            seed_data.append((train_rows, train_states, test_states))
+            train_states, train_rows, moments = instance_data(reservoirs, data.train, data.Y_train,
+                                                              frame_songs_of([HPO_RULE], range(len(data.train))))
+            test_states, _, _ = instance_data(reservoirs, data.test, data.Y_test)
+            seed_data.append((train_rows, train_states, test_states, moments))
         results = Parallel(n_jobs=min(RULE_JOBS, nb_seeds))(
             delayed(seed_scores)(HPO_RULE, hyper, *seed_data[seed], true, seed) for seed in range(nb_seeds))
         for seed, result in enumerate(results):
