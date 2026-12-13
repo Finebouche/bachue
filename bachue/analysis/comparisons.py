@@ -3,12 +3,24 @@ Paired comparisons by seed of the results of the evaluations (bachue.performance
 bootstrap 95 % confidence interval, the p-value of the Wilcoxon signed-rank test and the number of seeds where the
 first is better. compare: each condition with the reference one, the HAG models with their projections and the
 hybrids with their parts; compare_readouts: each readout with "last" -> "last"; compare_rules: each rule with ridge.
+save_comparisons: their table in a CSV file, unless it is empty.
 """
 import numpy as np
 import pandas as pd
 from scipy.stats import wilcoxon
 
 from bachue.models.reservoirs import ESN_MODELS, HAG_MODELS
+
+
+def save_comparisons(table, path):
+    """Writes the table of paired comparisons in the CSV file path, unless it is empty (the evaluation of a single rule,
+    readout or condition, e.g. of the studies of a rule on their own reservoirs: nothing to pair)."""
+    if table.empty:
+        print(f"No paired comparison ({path.name} not written: a single rule, readout or condition)")
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    table.to_csv(path, index=False)
+    print("Comparisons saved to", path)
 
 
 def compare(results, metric, reference, nb_bootstrap=10000):

@@ -59,13 +59,16 @@ reservoirs optimized for the rule, slurm/submit_hpo_rules.sh), then its evaluati
 reservoirs of its studies, that rule alone, its rate, noise and alpha of the study (the hybrids, without study: those
 of the grid), its number of epochs (and normalization of RLS, coefficient of ridge:<n>) chosen by the cross-validation.
 
-Results: outputs/<study>/performances/<prefix>readout_rules<suffix>.csv (one row per condition, size, seed and rule),
-<prefix>readout_rules<suffix>_comparisons.csv (each rule - ridge, paired by seed) and <prefix>readout_rules<suffix>_cv.csv
-(out-of-fold accuracy of each configuration and number of epochs: the learning curves), suffix
-BACHUE_EVAL_RULES_SUFFIX (default none).
+Results <prefix>readout_rules<suffix> (one row per condition, size, seed and rule, and the out-of-fold accuracy of each
+configuration and number of epochs: the learning curves), suffix BACHUE_EVAL_RULES_SUFFIX (default none): a final
+evaluation of studies in the database of its dataset, outputs/<study>/performances/<dataset>_db.sqlite3 (bachue.analysis.evaluations;
+the parts of the jobs in outputs/<study>/performances/parts), the others (a suffix, all the rules on the reservoirs of the
+tail) in outputs/<study>/performances/<results>.csv and <results>_cv.csv; their paired comparisons (each rule - ridge,
+paired by seed) in outputs/<study>/analysis/<dataset>/<results>_comparisons.csv (not written for the studies of a rule,
+BACHUE_STUDY_RULE: that rule alone, nothing to pair).
 Usage (BACHUE_TASK=next_phrase BACHUE_SEARCH_READOUT=1, with the variables of the studies):
   python -m bachue.performances.learning_rules_evaluation run <condition> <size> [nb_seeds]   one condition
-                                                       (slurm/submit_readout_rules.sh), results in <name>_parts
+                                                       (slurm/submit_readout_rules.sh), results in a part
   python -m bachue.performances.learning_rules_evaluation merge          results of the parts and the comparisons
   python -m bachue.performances.learning_rules_evaluation list <sizes>   "<condition> <size>" of the conditions (no _proj)
 """
@@ -75,7 +78,8 @@ import numpy as np
 import pandas as pd
 from joblib import Parallel, delayed
 
-from bachue.analysis.comparisons import compare_rules
+from bachue.analysis import evaluations
+from bachue.analysis.comparisons import compare_rules, save_comparisons
 from bachue.common import OUTPUTS_DIR, load_dataset, pretrain_phrases
 from bachue.hpo.learning_rules_study import JOBS, MAX_EPOCHS, choose, frame_songs_of
 from bachue.models.readout_rules.training import normalized, rule_inputs, rule_order, selected_rows, trained
@@ -95,7 +99,6 @@ RULES = env("BACHUE_EVAL_RULES", "ridge,rls,lms,eh,eh_np,eh_np_local").split(","
 if HPO_RULE:  # (the studies of the rule, bachue.hpo.learning_rules_study: that rule alone)
     RULES = [HPO_RULE]
 RESULTS = f"{STUDY_PREFIX}readout_rules{env("BACHUE_EVAL_RULES_SUFFIX", '')}"
-PARTS = OUTPUTS / f"{RESULTS}_parts"
 
 
 def seed_scores(label, hyper, all_data, all_states, train_songs, test_songs, true, classes, seed, moments=None):
@@ -120,13 +123,13 @@ def run(todo, nb_seeds):
     """(results of the rules (RULES) for each condition and seed, their learning curves in the cross-validation)."""
     songs, train_songs, test_songs, frame = load_dataset(top_db=None)
     classes = prepare(songs, train_songs, frame)
-    studies = pd.read_csv(READOUT_WINDOW_OUTPUTS / f"{NAME}.csv") if TAIL_HPO else None
+    studies = evaluations.read("readout_window", NAME, READOUT_WINDOW_OUTPUTS) if TAIL_HPO else None
     rows, curves = [], []
     for condition, model, params, _, size in todo:
         if TAIL_HPO:  # (the readout of the study of the readout of the condition)
             study = studies[(studies.condition == condition) & (studies.network_size == size) & studies.hpo.astype(bool)]
             if study.empty:
-                raise ValueError(f"{condition} ({size}): no readout in {READOUT_WINDOW_OUTPUTS / f'{NAME}.csv'}")
+                raise ValueError(f"{condition} ({size}): no readout in the results {NAME}")
             points, decision, tail = study.iloc[0][["points", "decision", "tail"]]
             readout = readout_of(points, decision, None if pd.isna(tail) else int(tail))
         else:  # (the studies of the reservoirs with the linear ridge readout)
@@ -183,24 +186,13 @@ if __name__ == "__main__":
         todo = [c for c in all_conditions([size] if size else []) if c[0] == condition and c[4] == size]
         if not todo:
             raise ValueError(f"Unknown condition {condition} ({size})")
-        PARTS.mkdir(parents=True, exist_ok=True)
         results, curves = run(todo, nb_seeds)
-        results.to_csv(PARTS / f"{condition}_{size}.csv", index=False)
-        curves.to_csv(PARTS / f"{condition}_{size}_cv.csv", index=False)
+        evaluations.write_part(KIND, RESULTS, f"{condition}_{size}", results, curves, OUTPUTS)
     elif command == "merge":
-        parts = sorted(part for part in PARTS.glob("*.csv") if not part.stem.endswith("_cv"))
-        print(f"{len(parts)} conditions")
-        results = pd.concat([pd.read_csv(part) for part in parts], ignore_index=True)
-        results.to_csv(OUTPUTS / f"{RESULTS}.csv", index=False)
-        curve_parts = sorted(PARTS.glob("*_cv.csv"))
-        if curve_parts:
-            pd.concat([pd.read_csv(part) for part in curve_parts], ignore_index=True).to_csv(
-                OUTPUTS / f"{RESULTS}_cv.csv", index=False)
+        results, _ = evaluations.merge(KIND, RESULTS, OUTPUTS)
         comparisons = compare_rules(results)
         pd.set_option("display.width", 200)
         print(comparisons.round(4).to_string(index=False))
-        ANALYSIS.mkdir(parents=True, exist_ok=True)
-        comparisons.to_csv(ANALYSIS / f"{RESULTS}_comparisons.csv", index=False)
-        print("Saved to", OUTPUTS / f"{RESULTS}.csv", "and", ANALYSIS / f"{RESULTS}_comparisons.csv")
+        save_comparisons(comparisons, ANALYSIS / f"{RESULTS}_comparisons.csv")
     else:
         raise ValueError(f"Unknown command {command!r}: run, merge or list")

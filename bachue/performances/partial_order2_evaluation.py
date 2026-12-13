@@ -5,9 +5,10 @@ a few hundred or thousand products, chosen before the regression, replace all th
 The studies of bachue.hpo.partial_order2_study (the command "studies"): for each condition (the reservoirs of the
 studies of BACHUE_STUDY_RULE=<rule>:<selection>, optimized for it), its rate, noise and alpha of the study, its number
 of epochs (and ridge coefficient) chosen again by the 3-fold cross-validation on the train songs, then the rule
-trained on all the train songs and scored on the test songs for each seed (reservoirs drawn with the seed). Results:
-outputs/expansions/performances/<prefix>readout_rules.csv (one row per condition, size and seed) and _cv.csv,
-the paired comparisons with the other conditions in outputs/expansions/analysis (bachue.analysis.comparisons).
+trained on all the train songs and scored on the test songs for each seed (reservoirs drawn with the seed). Results
+<prefix>readout_rules (one row per condition, size and seed, and the curves of the cross-validation) in the database of
+the dataset, outputs/<study>/performances/<dataset>_db.sqlite3 (bachue.analysis.evaluations; with BACHUE_EVAL_RULES_SUFFIX, CSV
+files of outputs/expansions/performances), the paired comparisons with the other conditions in outputs/expansions/analysis (bachue.analysis.comparisons).
 Usage (BACHUE_TASK=next_phrase BACHUE_WITH_CALLS=1 BACHUE_SEARCH_READOUT=0 BACHUE_STUDY_RULE=<rule>:<selection>
 [BACHUE_LEAKY_RESERVOIRS=1]; on a classification dataset, BACHUE_DATASET=<dataset>, also the references
 BACHUE_STUDY_RULE=<rule> and <rule>:<order>, e.g. "nlms" and "ridge:2"):
@@ -60,7 +61,8 @@ import pandas as pd
 from joblib import Parallel, delayed
 from sklearn.model_selection import KFold
 
-from bachue.analysis.comparisons import compare_rules
+from bachue.analysis import evaluations
+from bachue.analysis.comparisons import compare_rules, save_comparisons
 from bachue.analysis.selection_diagnostics import selection_diagnostics
 from bachue.common import OUTPUTS_DIR, RIDGES, load_dataset, pretrain_phrases
 from bachue.hpo.learning_rules_study import JOBS as RULE_JOBS, MAX_EPOCHS as STUDY_MAX_EPOCHS, NEH_NOISES, choose as choose_rule, configurations, frame_songs_of
@@ -340,8 +342,8 @@ def run_rules(todo, nb_seeds, methods=RULES_METHODS, rules=RULES):
 
 
 # ---- The final evaluation of the studies of bachue.hpo.partial_order2_study (the command "studies")
+# (a final evaluation of studies: in the database of the dataset, bachue.analysis.evaluations; with a suffix, CSV files)
 STUDIES_RESULTS = f"{STUDY_PREFIX}readout_rules{env("BACHUE_EVAL_RULES_SUFFIX", '')}"
-STUDIES_PARTS = OUTPUTS / f"{STUDIES_RESULTS}_parts"
 
 
 def study_seed_scores(label, hyper, all_data, all_states, moments, train_songs, test_songs, true, classes, seed):
@@ -438,24 +440,12 @@ def studies_command(arguments):
         todo = [c for c in all_conditions([size]) if c[0] == condition and c[4] == size]
         if not todo:
             raise ValueError(f"Unknown condition {condition} ({size})")
-        STUDIES_PARTS.mkdir(parents=True, exist_ok=True)
         results, curves = (run_studies if SONGS else run_studies_on_instances)(todo, nb_seeds)
-        results.to_csv(STUDIES_PARTS / f"{condition}_{size}.csv", index=False)
-        curves.to_csv(STUDIES_PARTS / f"{condition}_{size}_cv.csv", index=False)
+        evaluations.write_part("expansions", STUDIES_RESULTS, f"{condition}_{size}", results, curves, OUTPUTS)
     elif command == "merge":
-        parts = sorted(part for part in STUDIES_PARTS.glob("*.csv") if not part.stem.endswith("_cv"))
-        print(f"{len(parts)} conditions")
-        results = pd.concat([pd.read_csv(part) for part in parts], ignore_index=True)
-        OUTPUTS.mkdir(parents=True, exist_ok=True)
-        results.to_csv(OUTPUTS / f"{STUDIES_RESULTS}.csv", index=False)
-        curve_parts = sorted(STUDIES_PARTS.glob("*_cv.csv"))
-        if curve_parts:
-            pd.concat([pd.read_csv(part) for part in curve_parts], ignore_index=True).to_csv(
-                OUTPUTS / f"{STUDIES_RESULTS}_cv.csv", index=False)
+        results, _ = evaluations.merge("expansions", STUDIES_RESULTS, OUTPUTS)
         comparisons = compare_rules(results)
-        ANALYSIS.mkdir(parents=True, exist_ok=True)
-        comparisons.to_csv(ANALYSIS / f"{STUDIES_RESULTS}_comparisons.csv", index=False)
-        print("Saved to", OUTPUTS / f"{STUDIES_RESULTS}.csv", "and", ANALYSIS / f"{STUDIES_RESULTS}_comparisons.csv")
+        save_comparisons(comparisons, ANALYSIS / f"{STUDIES_RESULTS}_comparisons.csv")
     else:
         raise ValueError(f"Unknown command studies {command!r}: studies run or studies merge")
 

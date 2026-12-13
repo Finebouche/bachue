@@ -4,8 +4,9 @@ parameters and ridge coefficient) trained on all the train songs (instances) and
 The kernel draws nothing at random: a single run, no seeds. The test frames of norm above the largest norm M of the
 train frames are brought back to the norm M (bachue.models.volterra_kernel.clipped).
 
-Results: outputs/expansions/performances/<study>.csv, one row (the metrics of bachue.tasks.next_phrase.metrics on the
-songs, the accuracy on a classification dataset; the parameters and the cross-validation accuracy of the trial).
+Results <study>, one row (the metrics of bachue.tasks.next_phrase.metrics on the songs, the accuracy on a classification
+dataset; the parameters and the cross-validation accuracy of the trial), in the database of the dataset,
+outputs/<study>/performances/<dataset>_db.sqlite3 (bachue.analysis.evaluations).
 
 Usage (the variables of the study):
   BACHUE_KERNEL=volterra BACHUE_DATASET=JapaneseVowels python -m bachue.performances.kernels_evaluation volterra 32
@@ -15,6 +16,7 @@ import sys
 import numpy as np
 import pandas as pd
 
+from bachue.analysis import evaluations
 from bachue.common import OUTPUTS_DIR
 from bachue.hpo.kernel_study import KERNELS, instance_rows, kernel_of, song_rows, train_rows
 from bachue.hpo.studies import best_trial, instances_data, next_phrase_data, study_name_of
@@ -50,10 +52,8 @@ def run(model, window):
         result = dict(accuracy=float(np.mean(scores.argmax(axis=1) == true)))
     row = dict(dataset=DATASET_NAME, kernel=model, window=window, trial=trial.number, **trial.params, tau=tau,
                lam=lam, ridge=ridge, cv_accuracy=trial.value, n_train=len(H), n_test=len(H_test), **result)
-    PERFORMANCES.mkdir(parents=True, exist_ok=True)
-    path = PERFORMANCES / f"{name}.csv"
-    pd.DataFrame([row]).to_csv(path, index=False)
-    print(f"{name}: test accuracy {100 * result['accuracy']:.2f} % (cross-validation {100 * trial.value:.2f} %), {path}")
+    print(f"{name}: test accuracy {100 * result['accuracy']:.2f} % (cross-validation {100 * trial.value:.2f} %)")
+    evaluations.write(STUDY_KIND, name, pd.DataFrame([row]), None, PERFORMANCES)
     return row
 
 

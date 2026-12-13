@@ -14,15 +14,12 @@ outputs/<kind>/hpo/<dataset>_db.sqlite3 (kinds expansions, learning_rules and re
 partial_order2 and kernels of expansions), and from the parts
 of the jobs not merged yet (outputs/<kind>/hpo/parts/<dataset>/<study>/<dataset>_db.sqlite3); the copy of a study
 with the most completed trials is kept. The test accuracies (the choice "test" of the page) are the final evaluations
-of the studies, 10 seeds each, read from outputs/<kind>/performances (read_tests): <prefix>[leak_]<rule tag>_readout_rules.csv
-of expansions and learning_rules (and their _parts not merged yet), <prefix>[leak_]hpo.csv of readout_window (the
-linear ridge readout), <prefix><kernel>_<window>.csv of expansions; the evaluations without a rule tag (all the rules on
-the reservoirs of another study) are not read. From the root of a checkout:
+of the studies, 10 seeds each, read from the databases outputs/<kind>/performances/<dataset>_db.sqlite3 (read_tests,
+bachue.analysis.evaluations): each rule on the reservoirs of its own studies only. From the root of a checkout:
     python -m bachue.analysis.studies_figure            # reads the databases, updates the page
     python -m bachue.analysis.studies_figure json       # prints the data (on PlaFRIM, where the parts are)
     python -m bachue.analysis.studies_figure <file>     # updates the page from these printed data and the databases
 """
-import csv
 import json
 import math
 import re
@@ -31,6 +28,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
+from bachue.analysis.evaluations import QUERY, databases
 from bachue.common import OUTPUTS_DIR
 from bachue.hpo.studies import N_TRIALS
 from bachue.models.reservoirs import PURE_MODELS
@@ -51,9 +49,6 @@ OUTPUTS = {"marron1": 29, "japanese_vowels": 9, "insect_sound": 10}
 MODEL = "|".join(PURE_MODELS)
 SELECTED = re.compile(rf"^(?P<leak>leak_)?(?P<rule>[^-]+)-(?P<selection>.+)_(?P<model>{MODEL})_(?P<size>\d+)$")
 STATES = re.compile(rf"^(?P<leak>leak_)?(?:(?P<rule>[a-z_]+?)_)?(?P<model>{MODEL})_(?P<size>\d+)$")
-QUERY = """select s.study_name, count(v.value), max(v.value) from studies s
-           left join trials t on t.study_id = s.study_id and t.state = 'COMPLETE'
-           left join trial_values v on v.trial_id = t.trial_id group by s.study_name"""
 
 
 def study_of(kind, name):
@@ -104,69 +99,27 @@ def read_studies(known=()):
                 test_rows=TEST_ROWS, studies=sorted(studies.values()))
 
 
-def tested(kind, path):
-    """(dataset, leak, rule, selection) of a file of final evaluations, rule and selection None when read from its
-    rows, None for a file not shown."""
-    stem = path.stem.removesuffix("_cv")
-    if path.parent.name.endswith("_parts"):
-        stem = path.parent.name.removesuffix("_parts")
-    for prefix, dataset in [("next_phrase_calls_", "marron1")] + [(f"{name}_", name) for name in ROWS]:
-        if stem.startswith(prefix):
-            rest = stem.removeprefix(prefix)
-            break
-    else:
-        return None
-    leak = rest.startswith("leak_")
-    rest = rest.removeprefix("leak_")
-    if kind in ("expansions", "partial_order2", "learning_rules") and rest.endswith("_readout_rules"):
-        tag = rest.removesuffix("_readout_rules")
-        return (dataset, int(leak), None, None) if tag else None  # (a rule tag: the studies of a rule)
-    if kind == "readout_window":
-        return (dataset, int(leak), "ridge", "linear") if rest == "hpo" else None
-    if kind in ("expansions", "kernels") and (kernel := re.fullmatch(r"(?P<kernel>[a-z]+)_(?P<window>\d+)", rest)):
-        return (dataset, 0, "ridge", kernel["kernel"])
-    return None
-
-
 def read_tests(known=()):
     """[[dataset, leak, rule, selection, model, size, mean test accuracy, seeds, standard deviation over the seeds]]
     of the final evaluations of the studies (accuracies in %), and of the tests known (read elsewhere: the one with
-    more seeds kept)."""
-    scores = {}  # (dataset, leak, rule, selection, model, size) -> {seed: accuracy}
-    for kind in KINDS:
-        folder = OUTPUTS_DIR / kind / "performances"
-        # (<dataset>/<file>, <dataset>/<parts>/<file>; the flat files and parts of an older checkout too)
-        for path in sorted(folder.glob("*.csv")) + sorted(folder.glob("*/*.csv")) + sorted(folder.glob("*/*/*.csv")):
-            if path.stem.endswith("_cv") or (described := tested(kind, path)) is None:
-                continue
-            dataset, leak, rule, selection = described
-            with path.open() as file:
-                for row in csv.DictReader(file):
-                    if "condition" not in row:  # (a kernel of the inputs, without reservoir: its window)
-                        model, size, seed = "none", int(row["window"]), row.get("seed", 0)
-                    else:
-                        model, size, seed = row["condition"], int(row["network_size"]), row["seed"]
-                        if model not in PURE_MODELS:
-                            continue
-                    if rule is None:  # (the rule and the selection of the row: "nlms:pca:64", "ridge:2", "neh")
-                        name, _, inputs = row["rule"].partition(":")
-                        if name not in RULES:
-                            continue
-                        rule_name = name
-                        chosen = row.get("selection") or inputs
-                        chosen = f"order{inputs}" if inputs.isdigit() else (chosen or "linear")
-                    else:
-                        rule_name, chosen = rule, selection
-                    key = (dataset, leak, rule_name, chosen, model, size)
-                    scores.setdefault(key, {})[str(seed)] = 100 * float(row["accuracy"])
+    more seeds kept). Read from the databases of the evaluations (bachue.analysis.evaluations): each rule on the
+    reservoirs of its own studies (own), the readout "last" -> "last"."""
     tests = {tuple(test[:6]): test for test in known}
-    for key, by_seed in scores.items():
-        values = list(by_seed.values())
-        mean = sum(values) / len(values)
-        deviation = math.sqrt(sum((v - mean) ** 2 for v in values) / (len(values) - 1)) if len(values) > 1 else 0.0
-        test = list(key) + [round(mean, 2), len(values), round(deviation, 2)]
-        if test[7] >= tests.get(key, test)[7]:
-            tests[key] = test
+    for database in databases():
+        connection = sqlite3.connect(f"file:{database}?mode=ro", uri=True)
+        rows = connection.execute("""select dataset, leak, rule, selection, model, size, group_concat(accuracy)
+                                     from evaluations where own and readout = 'last' and accuracy is not null
+                                     group by dataset, leak, rule, selection, model, size, study""").fetchall()
+        connection.close()
+        for *key, accuracies in rows:
+            if key[2] not in RULES or (key[4] not in PURE_MODELS and key[4] != "none"):
+                continue
+            values = [100 * float(value) for value in accuracies.split(",")]
+            mean = sum(values) / len(values)
+            deviation = math.sqrt(sum((v - mean) ** 2 for v in values) / (len(values) - 1)) if len(values) > 1 else 0.0
+            test = key + [round(mean, 2), len(values), round(deviation, 2)]
+            if test[7] >= tests.get(tuple(key), test)[7]:
+                tests[tuple(key)] = test
     return sorted(tests.values())
 
 

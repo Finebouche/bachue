@@ -13,13 +13,16 @@ Conditions, for each SIZE (number of neurons in all; missing studies skipped):
   - "<hag>+<esn>": hybrid of the best parts optimized alone with SIZE / 2 neurons (the hybrids are not optimized).
 The paired comparisons of their results are made with the condition REFERENCE.
 
-Results: outputs/<study>/performances/<prefix>hpo.csv (e.g. next_phrase_leak_hpo.csv; <prefix>hpo_order<n>.csv with the
-generalized readout, <prefix>hpo_points_<points>[<tail>].csv with other training rows) and their paired comparisons
-(bachue.analysis.comparisons): <...>_comparisons.csv, <...>_readout_comparisons.csv.
+Results <prefix>hpo (e.g. next_phrase_calls_leak_hpo, next_phrase_calls_leak_readout-tail-mean-5_hpo: the final
+evaluation of studies, in the database of the dataset, outputs/<study>/performances/<dataset>_db.sqlite3, bachue.analysis.evaluations;
+the parts of the jobs in outputs/<study>/performances/parts), and the other analyses in CSV files
+outputs/<study>/performances/<results>.csv (<prefix>hpo_order<n> with the generalized readout,
+<prefix>hpo_points_<points>[<tail>] with other training rows); their paired comparisons (bachue.analysis.comparisons)
+in outputs/<study>/analysis: <...>_comparisons.csv, <...>_readout_comparisons.csv.
 Usage (BACHUE_TASK=next_phrase, with the variables of the studies, e.g. BACHUE_LEAKY_RESERVOIRS=1):
   python -m bachue.performances.readout_window_evaluation [sizes] [nb_seeds]   all the conditions (default 500,1000, 10 seeds)
   python -m bachue.performances.readout_window_evaluation run <condition> <size> [nb_seeds]   one condition
-                                             (slurm/submit_next_phrase.sh), results in outputs/<study>/performances/<name>_parts
+                                             (slurm/submit_next_phrase.sh), results in a part
   python -m bachue.performances.readout_window_evaluation merge                results of the parts and the comparisons
   python -m bachue.performances.readout_window_evaluation list <sizes>         "<condition> <size>" of all the conditions
   python -m bachue.performances.readout_window_evaluation baselines            the n-grams (bachue.performances.readout_window_evaluation)
@@ -30,7 +33,8 @@ from collections import Counter
 import numpy as np
 import pandas as pd
 
-from bachue.analysis.comparisons import compare, compare_readouts, filled_tails
+from bachue.analysis import evaluations
+from bachue.analysis.comparisons import compare, compare_readouts, filled_tails, save_comparisons
 from bachue.common import OUTPUTS_DIR, load_dataset, pretrain_phrases
 from bachue.hpo.readout_window_study import choose_ridges
 from bachue.hpo.studies import best_trial, study_name_of
@@ -97,7 +101,6 @@ def evaluate(model, params, size, ridges, songs, train_songs, test_songs, frame,
 
 NAME = (f"{STUDY_PREFIX}hpo" + (f"_order{READOUT_ORDER}" if READOUT_ORDER > 1 else "")
         + ("" if HPO_READOUT else readout_name(READOUTS[0]) if len(READOUTS) == 1 else "_readouts"))
-PARTS = OUTPUTS / f"{NAME}_parts"
 
 
 def all_conditions(sizes):
@@ -154,8 +157,6 @@ def save(results):
     """The results, the paired comparisons of the conditions (for each readout) and, with several readouts, those of
     the readouts with "last" -> "last"."""
     pd.set_option("display.width", 200)
-    OUTPUTS.mkdir(parents=True, exist_ok=True)
-    results.to_csv(OUTPUTS / f"{NAME}.csv", index=False)
     if "points" not in results:
         comparisons = compare(results, "accuracy", REFERENCE)
     elif "hpo" in results:  # (the readouts of the studies, TAIL_HPO; the tail differs between the conditions)
@@ -163,9 +164,7 @@ def save(results):
         readout_comparisons = compare_readouts(results[results.hpo.astype(bool) | ((results.points == "last")
                                                                                    & (results.decision == "last"))])
         print(readout_comparisons.round(4).to_string(index=False))
-        ANALYSIS.mkdir(parents=True, exist_ok=True)
-        readout_comparisons.to_csv(ANALYSIS / f"{NAME}_readout_comparisons.csv", index=False)
-        print("Saved to", ANALYSIS / f"{NAME}_readout_comparisons.csv")
+        save_comparisons(readout_comparisons, ANALYSIS / f"{NAME}_readout_comparisons.csv")
     else:
         comparisons = pd.concat([compare(group, "accuracy", REFERENCE).assign(
             points=points, decision=decision, tail=None if tail < 0 else int(tail),
@@ -174,13 +173,9 @@ def save(results):
                 ["points", "decision", "tail", "decision_tail"])], ignore_index=True)
         readout_comparisons = compare_readouts(results)
         print(readout_comparisons.round(4).to_string(index=False))
-        ANALYSIS.mkdir(parents=True, exist_ok=True)
-        readout_comparisons.to_csv(ANALYSIS / f"{NAME}_readout_comparisons.csv", index=False)
-        print("Saved to", ANALYSIS / f"{NAME}_readout_comparisons.csv")
+        save_comparisons(readout_comparisons, ANALYSIS / f"{NAME}_readout_comparisons.csv")
     print(comparisons.round(4).to_string(index=False))
-    ANALYSIS.mkdir(parents=True, exist_ok=True)
-    comparisons.to_csv(ANALYSIS / f"{NAME}_comparisons.csv", index=False)
-    print("Saved to", OUTPUTS / f"{NAME}.csv", "and", ANALYSIS / f"{NAME}_comparisons.csv")
+    save_comparisons(comparisons, ANALYSIS / f"{NAME}_comparisons.csv")
 
 
 # ---- References of the next-phrase prediction: n-grams of the true labels of the previous phrases, of fixed order n (the n
@@ -249,13 +244,12 @@ if __name__ == "__main__":
         todo = [c for c in all_conditions([size] if size else []) if c[0] == condition and c[4] == size]
         if not todo:
             raise ValueError(f"Unknown condition {condition} ({size})")
-        PARTS.mkdir(parents=True, exist_ok=True)
-        run(todo, nb_seeds).to_csv(PARTS / f"{condition}_{size}.csv", index=False)
+        evaluations.write_part("readout_window", NAME, f"{condition}_{size}", run(todo, nb_seeds), None, OUTPUTS)
     elif command == "merge":
-        part_files = sorted(PARTS.glob("*.csv"))
-        print(f"{len(part_files)} conditions")
-        save(pd.concat([pd.read_csv(part) for part in part_files], ignore_index=True))
+        save(evaluations.merge("readout_window", NAME, OUTPUTS)[0])
     else:
         sizes = [int(s) for s in sys.argv[1].split(",")] if len(sys.argv) > 1 else SIZES
         nb_seeds = int(sys.argv[2]) if len(sys.argv) > 2 else 10
-        save(run(all_conditions(sizes), nb_seeds))
+        results = run(all_conditions(sizes), nb_seeds)
+        evaluations.write("readout_window", NAME, results, None, OUTPUTS)
+        save(results)

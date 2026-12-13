@@ -51,14 +51,15 @@ References: n-grams of the true labels of the previous phrases (bachue.tasks.nex
 (the n previous labels, START before the first phrase; unseen context: the most frequent next label) and adaptive (the
 longest context seen in the train songs, up to MAX_ORDER).
 
-Results: outputs/<study>/performances/<BACHUE_TASK=next_phrase prefix>hpo.csv (e.g. next_phrase_leak_hpo.csv) and
-<...>_comparisons.csv (<...>hpo_order<n>.csv with the generalized readout, <...>hpo_points_<points>[<tail>].csv
-with other training rows),
+Results: <BACHUE_TASK=next_phrase prefix>hpo (e.g. next_phrase_calls_leak_hpo) in the database of the dataset,
+outputs/<study>/performances/<dataset>_db.sqlite3 (bachue.analysis.evaluations), and <...>_comparisons.csv in outputs/<study>/analysis
+(CSV files of outputs/<study>/performances for <...>hpo_order<n> with the generalized readout and
+<...>hpo_points_<points>[<tail>] with other training rows),
 references in next_phrase_ngrams.csv (next_phrase_calls_ngrams.csv with the calls).
 Usage (BACHUE_TASK=next_phrase, with the variables of the studies, e.g. BACHUE_LEAKY_RESERVOIRS=1):
   python -m bachue.performances.readout_window_evaluation [sizes] [nb_seeds]   all the conditions (default 500,1000, 10 seeds)
   python -m bachue.performances.readout_window_evaluation run <condition> <size> [nb_seeds]   one condition (slurm/submit_next_phrase.sh),
-                                                                          results in outputs/<study>/performances/<name>_parts
+                                                                          results in a part (outputs/<study>/performances/parts)
   python -m bachue.performances.readout_window_evaluation merge                               results of the parts and the comparisons
   python -m bachue.performances.readout_window_evaluation list <sizes>                        "<condition> <size>" of all the conditions
   python -m bachue.performances.readout_window_evaluation baselines                           the n-grams
