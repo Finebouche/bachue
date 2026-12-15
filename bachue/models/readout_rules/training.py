@@ -27,8 +27,9 @@ SOLVED_RULES = ("ridge", "partial_ridge", "uniform_ridge")
 
 def normalized(hyper, rows, states, fit):
     """(rows, states) with the inputs normalized as hyper["normalization"] with the statistics of the rows of the songs
-    fit (unchanged without normalization: ridge)."""
-    if "normalization" not in hyper:
+    fit: "standardize" (centered and scaled), "center" (centered) or "none" (unchanged, as without normalization:
+    ridge)."""
+    if hyper.get("normalization", "none") == "none":
         return rows, states
     X = np.vstack([rows[w][0] for w in fit])
     mean = X.mean(axis=0)

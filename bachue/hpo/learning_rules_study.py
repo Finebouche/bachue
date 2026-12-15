@@ -44,7 +44,7 @@ from bachue.hpo.studies import CV_SEED, FOLD_SEED, reservoir_parameters, run_stu
 from bachue.models.product_selection import RIDGES_STD
 from bachue.models.readout_rules.training import SOLVED_RULES, normalized, rule_inputs, rule_order, selected_rows, trained
 from bachue.models.reservoirs import build
-from bachue.settings import HPO_RULE, N_FOLDS, TASK, env
+from bachue.settings import HPO_RULE, N_FOLDS, RULE_NORMALIZATION, STUDY_MAX_EPOCHS, TASK, env
 from bachue.tasks.next_phrase import BASE_READOUT, song_data
 
 
@@ -69,9 +69,10 @@ UNPENALIZED = [1, 2, 4, 8, 16, 32, 64, 128, 256]
 LOW_FRACTIONS = [0.0, 0.1, 0.5]
 LOW_DECADES = [1, 2, 4, 8]
 JOBS = int(env("BACHUE_RULE_PROCESSES", "1"))  # processes training the configurations
-EPOCHS = [1, 3, 10, 30, 100, 300, 1000, 3000]  # (scores of the online rules after these numbers of epochs, the same run)
+# (scores of the online rules after these numbers of epochs, the same run; 10000: the studies of BACHUE_STUDY_MAX_EPOCHS=10000)
+EPOCHS = [1, 3, 10, 30, 100, 300, 1000, 3000, 10000]
 RLS_EPOCHS = [1]
-MAX_EPOCHS = int(env("BACHUE_ONLINE_MAX_EPOCHS", EPOCHS[-1]))  # (of the online rules, at most: those of
+MAX_EPOCHS = int(env("BACHUE_ONLINE_MAX_EPOCHS", STUDY_MAX_EPOCHS))  # (of the online rules, at most: those of
 
 
 # EPOCHS up to it)
@@ -108,10 +109,10 @@ def configurations(rule, rate=None, max_epochs=None, noise=None, alpha=None, sel
         if alpha:
             return [(dict(normalization="center", alpha=float(alpha)), RLS_EPOCHS)]
         return [(dict(normalization=n, alpha=float(a)), RLS_EPOCHS) for n in NORMALIZATIONS for a in RLS_ALPHAS]
-    if rule == "lms":
-        return [(dict(normalization="standardize", rate=c), epochs) for c in ([rate] if rate else LMS_RATES)]
+    if rule == "lms":  # (the normalization of their inputs: RULE_NORMALIZATION, BACHUE_RULE_NORMALIZATION)
+        return [(dict(normalization=RULE_NORMALIZATION, rate=c), epochs) for c in ([rate] if rate else LMS_RATES)]
     if rule == "nlms":
-        return [(dict(normalization="standardize", rate=c), epochs) for c in ([rate] if rate else NLMS_RATES)]
+        return [(dict(normalization=RULE_NORMALIZATION, rate=c), epochs) for c in ([rate] if rate else NLMS_RATES)]
     if rule == "neh":
         return [(dict(normalization="standardize", rate=c, noise=v), epochs) for c in ([rate] if rate else NEH_RATES) for v in ([noise] if noise else NEH_NOISES)]
     return [(dict(normalization="standardize", rate=c, noise=noise or EH_NOISE), epochs)
@@ -199,8 +200,8 @@ RULE_NOISES = {"eh": (0.05, 4.0), "eh_np": (0.05, 4.0), "eh_np_local": (0.05, 4.
 # with the bias of reservoirpy's node, the lower bound reached: those studies are not comparable.)
 RULE_ALPHAS = {"rls": (1e-8, 1.0)}
 # number of epochs of the online rules chosen up to this one (BACHUE_STUDY_MAX_EPOCHS; 1000, the cap of the
-# first studies, was always chosen by LMS and EH)
-HPO_MAX_EPOCHS = int(env("BACHUE_STUDY_MAX_EPOCHS", 3000))
+# first studies, was always chosen by LMS and EH; 3000 too, by most of the studies: 10000 in their variant "-e10000")
+HPO_MAX_EPOCHS = STUDY_MAX_EPOCHS
 
 
 # ---- the instances of the classification datasets (bachue.datasets.benchmarks)

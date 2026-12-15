@@ -94,14 +94,26 @@ def rule_tag(label):
     return f"{rule}-order{inputs}" if inputs.isdigit() else f"{rule}-{inputs.replace(':', '-')}"
 
 
+# variants of the online rules on the states (LMS and NLMS, bachue.hpo.learning_rules_study): the normalization of their
+# inputs (BACHUE_RULE_NORMALIZATION: "standardize", the default, "center" or "none") and the budget of epochs of their
+# studies (BACHUE_STUDY_MAX_EPOCHS, default 3000), in the name of their studies and results when they differ from the
+# defaults ("nlms-center", "nlms-e10000", "nlms-center-e10000")
+RULE_NORMALIZATION = env("BACHUE_RULE_NORMALIZATION", "standardize")
+if RULE_NORMALIZATION not in ("standardize", "center", "none"):
+    raise ValueError(f"BACHUE_RULE_NORMALIZATION={RULE_NORMALIZATION}: standardize, center or none")
+STUDY_MAX_EPOCHS = int(env("BACHUE_STUDY_MAX_EPOCHS", 3000))
+RULE_VARIANT = ((f"-{RULE_NORMALIZATION}" if RULE_NORMALIZATION != "standardize" else "")
+                + (f"-e{STUDY_MAX_EPOCHS}" if STUDY_MAX_EPOCHS != 3000 else ""))
+
+
 # prefix of the studies and of the results of the next-phrase prediction
 # ("JapaneseVowels": "japanese_vowels", "FSDD": "fsdd", "marron1": "marron1")
 DATASET_NAME = re.sub(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", "_", DATASET).lower()
 STUDY_PREFIX = ((f"{DATASET_NAME}_" if TASK == "classification" else "next_phrase_" + "calls_" * CALLS) if KERNEL else
-                f"{DATASET_NAME}_" + "leak_" * LEAK + (f"{rule_tag(HPO_RULE)}_" if HPO_RULE else "")
+                f"{DATASET_NAME}_" + "leak_" * LEAK + (f"{rule_tag(HPO_RULE)}{RULE_VARIANT}_" if HPO_RULE else "")
                 if TASK == "classification" else
                 f"{TASK}_" + "calls_" * CALLS + "reset_" * RESET + "leak_" * LEAK + "tail_" * (TAIL_HPO and not TAIL_SEPARATE)
-                + "tail2_" * TAIL_SEPARATE + (f"{rule_tag(HPO_RULE)}_" if HPO_RULE else "")
+                + "tail2_" * TAIL_SEPARATE + (f"{rule_tag(HPO_RULE)}{RULE_VARIANT}_" if HPO_RULE else "")
                 + (f"readout-{HPO_READOUT.replace(':', '-')}_" if HPO_READOUT else "")
                 if TASK != "boundaries" else "")
 # kind of the studies of the variables (their database and their results: outputs/<STUDY_KIND>)

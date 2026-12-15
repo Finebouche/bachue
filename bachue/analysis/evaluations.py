@@ -97,8 +97,9 @@ def described(kind, results, names=None):
         if tag in ("", "tail"):  # (all the rules on the reservoirs of a study of the ridge readout: "last" -> "last",
             # or "tail" of BACHUE_SEARCH_READOUT=1)
             return dataset, int(leak), tag, head + tag if tag else head.removesuffix("_"), lambda label: int(label == "ridge")
-        # (the rule of a study, on its reservoirs)
-        return dataset, int(leak), tag, head + tag, lambda label: int(rule_tag(label) == tag)
+        # (the rule of a study, on its reservoirs; a variant of an online rule, "nlms-center-e10000": that rule)
+        base = re.sub(r"(-(center|none))?(-e\d+)?$", "", tag)
+        return dataset, int(leak), tag, head + tag, lambda label: int(rule_tag(label) in (tag, base))
     if kind == "readout_window" and (readout := re.fullmatch(r"(?:readout-(?P<readout>.+)_)?hpo", rest)):
         tag = f"readout-{readout['readout']}" if readout["readout"] else ""
         return dataset, int(leak), tag, head + tag if tag else head.removesuffix("_"), lambda label: 1
@@ -342,10 +343,12 @@ def import_files(paths=None):
     for path in map(Path, paths):
         if path.stem.endswith("_cv"):
             continue
-        kind = FORMER_KINDS.get(path.relative_to(OUTPUTS_DIR).parts[0], path.relative_to(OUTPUTS_DIR).parts[0])
+        # (the kind: the folder above "performances", in outputs/ or in a copy brought back from PlaFRIM)
+        kind = path.parts[path.parts.index("performances") - 1] if "performances" in path.parts else ""
+        kind = FORMER_KINDS.get(kind, kind)
         results = results_of(path)
         if kind not in KINDS or described(kind, results, known) is None:
-            skipped.append(str(path.relative_to(OUTPUTS_DIR)))
+            skipped.append(str(path))
             continue
         rows = records(pd.read_csv(path))
         cv = path.with_name(path.stem + "_cv.csv")
