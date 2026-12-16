@@ -32,6 +32,7 @@ from bachue.analysis.evaluations import QUERY, databases
 from bachue.common import OUTPUTS_DIR
 from bachue.hpo.studies import N_TRIALS
 from bachue.models.reservoirs import PURE_MODELS
+from bachue.settings import FORECASTING_TASKS
 
 # (and the former kinds of expansions, partial_order2 and kernels, read when copied from an older checkout)
 KINDS = ("expansions", "learning_rules", "readout_window", "partial_order2", "kernels")
@@ -47,6 +48,8 @@ OUTPUTS = {"marron1": 29, "japanese_vowels": 9, "insect_sound": 10}
 # "[next_phrase_calls_|<dataset>_][leak_]<rule>-<selection>_<model>_<size>" (bachue.settings.STUDY_PREFIX, rule_tag),
 # and the studies on the states alone, "[leak_][<rule>_]<model>_<size>" (without rule: the ridge readout)
 MODEL = "|".join(PURE_MODELS)
+# the forecasting tasks (bachue.tasks.forecasting), scored by their NRMSE: not in this page
+FORECASTING = {re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", name).lower() for name in FORECASTING_TASKS}
 SELECTED = re.compile(rf"^(?P<leak>leak_)?(?P<rule>[^-]+)-(?P<selection>.+)_(?P<model>{MODEL})_(?P<size>\d+)$")
 STATES = re.compile(rf"^(?P<leak>leak_)?(?:(?P<rule>[a-z_]+?)_)?(?P<model>{MODEL})_(?P<size>\d+)$")
 
@@ -80,6 +83,8 @@ def read_studies(known=()):
         folder = OUTPUTS_DIR / kind / "hpo"
         for database in sorted(folder.glob("*.sqlite3")) + sorted(folder.glob("parts/*/*/*.sqlite3")):
             dataset = database.name.removesuffix("_db.sqlite3")
+            if dataset in FORECASTING:  # (scored by their NRMSE, not an accuracy: not in this page)
+                continue
             connection = sqlite3.connect(f"file:{database}?mode=ro", uri=True)  # (read-only: no file created)
             try:
                 rows = list(connection.execute(QUERY))

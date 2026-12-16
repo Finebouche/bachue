@@ -16,7 +16,8 @@
 #   [MAX_RUNNING=30] [EVALUATE=1] [AFTER=<job>] bash slurm/submit_hpo_rules.sh
 # (other rules of bachue.hpo.learning_rules_study: "partial_ridge", "uniform_ridge", ...; EVALUATE=0: the studies and their merge only,
 # without the final evaluations; AFTER: the studies start once this job has ended, e.g. the job array of other studies)
-# DATASETS: "marron1" (the next phrase of the canary songs) and classification datasets of hag ("JapaneseVowels": the
+# DATASETS: "marron1" (the next phrase of the canary songs), the forecasting tasks NARMA10, MackeyGlass84 and Lorenz63
+# (bachue.tasks.forecasting; their final evaluations: slurm/forecasting_evaluations.sh, not chained here) and classification datasets of hag ("JapaneseVowels": the
 # last state of each instance; its data in bachue/datasets/datasets/JapaneseVowels, downloaded before, the compute nodes having
 # no internet; their final evaluations: those of the rules on selected products "<rule>:<selection>" only). After the
 # studies, their parts are merged into the databases of the datasets (slurm/merge_studies.sh), then the final
@@ -48,12 +49,15 @@ ORDER=()
 if [ -n "${AFTER:-}" ]; then ORDER=(--dependency=afterany:$AFTER); fi
 cd "$(dirname "$0")/.."
 mkdir -p slurm/logs slurm/tasks
+FORECASTING="NARMA10 MackeyGlass84 Lorenz63"  # (bachue.settings.FORECASTING_TASKS)
 for dataset in "${DATASETS[@]}"; do
     if [ "$dataset" = marron1 ]; then
         if [ -z "$(find bachue/datasets/datasets/marron1/audio -name "*.wav" -print -quit)" ] || [ ! -f bachue/datasets/datasets/marron1/boundary_features_44100_no_floor.pkl ]; then
             echo "bachue/datasets/datasets/marron1: audio or MFCC cache missing (the compute nodes have no internet)" >&2
             exit 1
         fi
+    elif [[ " $FORECASTING " == *" $dataset "* ]]; then
+        continue  # (a forecasting task: its series is generated, bachue.tasks.forecasting)
     elif [ -z "$(ls -A "bachue/datasets/datasets/$dataset" 2>/dev/null)" ]; then
         echo "bachue/datasets/datasets/$dataset: missing (download it before: the compute nodes have no internet)" >&2
         exit 1
@@ -97,6 +101,8 @@ for dataset in "${DATASETS[@]}"; do for leak in "${LEAKS[@]}"; do for rule in "$
         EVALUATIONS+=" SBATCH_BEGIN=$BEGIN bash slurm/submit_next_phrase.sh $SIZE_LIST 10; "
         continue
     fi
+    # (forecasting: evaluated by slurm/forecasting_evaluations.sh after the merge)
+    [[ " $FORECASTING " == *" $dataset "* ]] && continue
     case "$rule" in *:*[!0-9]*) ;; *) [ "$dataset" = marron1 ] || continue ;; esac  # (classification: the selections)
     EVALUATIONS+="BACHUE_DATASET=$dataset BACHUE_TASK=next_phrase BACHUE_WITH_CALLS=1 BACHUE_SEARCH_READOUT=0"
     EVALUATIONS+=" BACHUE_LEAKY_RESERVOIRS=$leak BACHUE_STUDY_RULE=$rule BACHUE_ONLINE_MAX_EPOCHS=$MAX_EPOCHS CPUS=16"

@@ -61,9 +61,11 @@ def env(name, default=None):
 
 
 DATASET = env("BACHUE_DATASET", "marron1")
-SONGS = DATASET == "marron1"  # (the canary songs; otherwise a classification dataset of hag)
-# "boundaries" or "next_phrase" on the songs, "classification" on the other datasets
-TASK = env("BACHUE_TASK", "boundaries") if SONGS else "classification"
+SONGS = DATASET == "marron1"  # (the canary songs; otherwise a classification dataset of hag or a forecasting task)
+# the forecasting tasks of the benchmarks of reservoir computing (bachue.tasks.forecasting)
+FORECASTING_TASKS = ("NARMA10", "MackeyGlass84", "Lorenz63")
+# "boundaries" or "next_phrase" on the songs, "forecasting" on FORECASTING_TASKS, "classification" on the other datasets
+TASK = env("BACHUE_TASK", "boundaries") if SONGS else "forecasting" if DATASET in FORECASTING_TASKS else "classification"
 LEAK = TASK != "boundaries" and env("BACHUE_LEAKY_RESERVOIRS") == "1"
 # next-phrase prediction: calls among the phrases, reservoirs reset at each phrase (bachue.tasks.next_phrase)
 CALLS = TASK == "next_phrase" and env("BACHUE_WITH_CALLS") == "1"
@@ -74,7 +76,7 @@ TAIL_SEPARATE = TAIL_HPO and env("BACHUE_SEARCH_READOUT") == "2"  # (a tail for 
 N_FOLDS = 3  # (cross-validation by song on the train songs)
 MAX_TAIL = 10
 # next-phrase prediction: readout trained by an online rule (bachue.performances.learning_rules_evaluation), not ridge
-HPO_RULE = env("BACHUE_STUDY_RULE") if TASK in ("next_phrase", "classification") and not TAIL_SEPARATE else None
+HPO_RULE = env("BACHUE_STUDY_RULE") if TASK in ("next_phrase", "classification", "forecasting") and not TAIL_SEPARATE else None
 # next-phrase prediction: a fixed readout of the studies, "<points>:<decision>[:<tail>]" (e.g. "tail_mean:tail_mean:10",
 # "mean:mean", "last:tail_mean:5"; bachue.tasks.next_phrase.readout_of), instead of "last" -> "last"
 HPO_READOUT = (env("BACHUE_STUDY_READOUT") or None
@@ -82,7 +84,7 @@ HPO_READOUT = (env("BACHUE_STUDY_READOUT") or None
 
 
 # readout on a kernel of the inputs, without reservoir (bachue.hpo.kernel_study): "volterra" (bachue.models.volterra_kernel)
-KERNEL = env("BACHUE_KERNEL") or None if TASK in ("next_phrase", "classification") else None
+KERNEL = env("BACHUE_KERNEL") or None if TASK in ("next_phrase", "classification", "forecasting") else None
 
 
 def rule_tag(label):
@@ -109,9 +111,9 @@ RULE_VARIANT = ((f"-{RULE_NORMALIZATION}" if RULE_NORMALIZATION != "standardize"
 # prefix of the studies and of the results of the next-phrase prediction
 # ("JapaneseVowels": "japanese_vowels", "FSDD": "fsdd", "marron1": "marron1")
 DATASET_NAME = re.sub(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", "_", DATASET).lower()
-STUDY_PREFIX = ((f"{DATASET_NAME}_" if TASK == "classification" else "next_phrase_" + "calls_" * CALLS) if KERNEL else
+STUDY_PREFIX = ((f"{DATASET_NAME}_" if TASK in ("classification", "forecasting") else "next_phrase_" + "calls_" * CALLS) if KERNEL else
                 f"{DATASET_NAME}_" + "leak_" * LEAK + (f"{rule_tag(HPO_RULE)}{RULE_VARIANT}_" if HPO_RULE else "")
-                if TASK == "classification" else
+                if TASK in ("classification", "forecasting") else
                 f"{TASK}_" + "calls_" * CALLS + "reset_" * RESET + "leak_" * LEAK + "tail_" * (TAIL_HPO and not TAIL_SEPARATE)
                 + "tail2_" * TAIL_SEPARATE + (f"{rule_tag(HPO_RULE)}{RULE_VARIANT}_" if HPO_RULE else "")
                 + (f"readout-{HPO_READOUT.replace(':', '-')}_" if HPO_READOUT else "")

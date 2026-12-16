@@ -139,8 +139,16 @@ def instances_data():
     return data, max(len(x) for x in data.train)
 
 
+def series_data():
+    """(the forecasting task DATASET, bachue.tasks.forecasting.task_data; steps of a HAG pretraining instance) of the
+    studies on the forecasting tasks."""
+    from bachue.tasks.forecasting import CHUNK, task_data
+    return task_data(), CHUNK
+
+
 def _worker(model, size, objective_of, worker_index):
-    loaded = next_phrase_data() if TASK == "next_phrase" else instances_data()
+    loaded = (next_phrase_data() if TASK == "next_phrase" else series_data() if TASK == "forecasting"
+              else instances_data())
     study_name = study_name_of(model, size)
     study = optuna.load_study(study_name=study_name, storage=storage(study_name),
                               sampler=TPESampler(constant_liar=True, seed=worker_index))
@@ -151,7 +159,8 @@ def _worker(model, size, objective_of, worker_index):
 def run_study(model, size, objective_of, readout_of_trial, tasks=("next_phrase",)):
     """Optimizes the study of the model (N_TRIALS complete trials, BACHUE_WORKERS processes, default 1, each with
     its own TPE sampler) and prints its best trial. objective_of(model, size, *data): the objective of a study, data
-    those of next_phrase_data (the task "next_phrase") or of instances_data ("classification"); readout_of_trial(trial):
+    those of next_phrase_data (the task "next_phrase"), of instances_data ("classification") or of series_data
+    ("forecasting": the objective is -NRMSE); readout_of_trial(trial):
     the description of its readout; tasks: those of the study. In a job (BACHUE_JOB_STUDIES_DIR), the study starts from
     that of the database of the dataset if it is there and not in the database of the job."""
     if TASK not in tasks or TAIL_HPO:
@@ -172,7 +181,8 @@ def run_study(model, size, objective_of, readout_of_trial, tasks=("next_phrase",
     if done < N_TRIALS:
         Parallel(n_jobs=n_workers)(delayed(_worker)(model, size, objective_of, i) for i in range(n_workers))
     best = optuna.load_study(study_name=study_name, storage=storage(study_name)).best_trial
-    print(f"best trial {best.number}: accuracy {best.value:.4f}, {readout_of_trial(best)}, {best.params}")
+    score = f"NRMSE {-best.value:.4f}" if TASK == "forecasting" else f"accuracy {best.value:.4f}"
+    print(f"best trial {best.number}: {score}, {readout_of_trial(best)}, {best.params}")
 
 
 # ---- the parts of the jobs and the databases of the datasets

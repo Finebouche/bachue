@@ -47,7 +47,8 @@ KINDS = ("expansions", "learning_rules", "readout_window")
 FORMER_KINDS = {"partial_order2": "expansions", "kernels": "expansions"}  # (files of an older checkout)
 KEYS = ("dataset", "condition", "network_size", "seed", "rule", "order", "selection", "points", "decision", "tail",
         "kernel", "window", "n_train", "n_test")
-METRIC = re.compile(r"^(accuracy|f1_macro|end_recall)")  # (columns of the metrics, the others: hyperparameters)
+# (columns of the metrics, the others: hyperparameters; nrmse and cv_nrmse: the forecasting tasks, bachue.tasks.forecasting)
+METRIC = re.compile(r"^(accuracy|f1_macro|end_recall|nrmse|cv_nrmse)")
 # (completed trials and best value of each study of an Optuna database)
 QUERY = """select s.study_name, count(v.value), max(v.value) from studies s
            left join trials t on t.study_id = s.study_id and t.state = 'COMPLETE'
@@ -169,7 +170,7 @@ def normalized(kind, results, rows, curve_rows, names):
             continue
         model, size, label = group_of(row)
         configuration = {k: v for k, v in row.items() if k not in ("condition", "network_size", "rule", "epochs",
-                                                                   "cv_accuracy") and v not in (None, "")}
+                                                                   "cv_accuracy", "cv_nrmse") and v not in (None, "")}
         epochs = row.get("epochs")
         curves.append((kind, dataset, leak, label, readout, model, size, study(model, size), json.dumps(configuration),
                        int(epochs) if epochs not in (None, "") else None, row.get("cv_accuracy"), json.dumps(row),

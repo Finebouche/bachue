@@ -37,10 +37,10 @@ Usage (BACHUE_TASK=next_phrase BACHUE_WITH_CALLS=1 BACHUE_SEARCH_READOUT=0 BACHU
 """
 import sys
 
-from bachue.hpo.learning_rules_study import choose, choose_on_instances
+from bachue.hpo.learning_rules_study import choose, choose_on_instances, choose_on_series
 from bachue.hpo.studies import reservoir_parameters, run_study
 from bachue.models.readout_rules.training import rule_inputs
-from bachue.settings import HPO_RULE, env
+from bachue.settings import HPO_RULE, TASK, env
 from bachue.tasks.next_phrase import BASE_READOUT
 
 # range of the normalized learning rate of the online rules (c / mean ||x||^2 for LMS and EH, stable below 2;
@@ -58,7 +58,8 @@ MAX_EPOCHS = int(env("BACHUE_STUDY_MAX_EPOCHS", 3000))
 
 def objective_of_selection(label):
     """objective_of of bachue.hpo.studies.run_study for "<rule>:<selection>", on the songs (the data of
-    bachue.hpo.studies.next_phrase_data) or on the instances of a classification dataset (instances_data)."""
+    bachue.hpo.studies.next_phrase_data), on the instances of a classification dataset (instances_data) or on the
+    steps of a forecasting task (series_data: the objective is -NRMSE)."""
     rule = rule_inputs(label)[0]
 
     def objective_of(model, size, *data):
@@ -67,7 +68,9 @@ def objective_of_selection(label):
             rate = trial.suggest_float("readout:rate", *RULE_RATES[rule], log=True) if rule in RULE_RATES else None
             noise = trial.suggest_float("readout:noise", *RULE_NOISES[rule], log=True) if rule in RULE_NOISES else None
             alpha = trial.suggest_float("readout:alpha", *RULE_ALPHAS[rule], log=True) if rule in RULE_ALPHAS else None
-            if len(data) == 2:  # (the instances of a classification dataset)
+            if TASK == "forecasting":  # (the steps of a forecasting task)
+                chosen, _ = choose_on_series(model, params, size, data[0], [label], rate, MAX_EPOCHS, noise, alpha)
+            elif len(data) == 2:  # (the instances of a classification dataset)
                 chosen, _ = choose_on_instances(model, params, size, data[0], [label], rate, MAX_EPOCHS, noise, alpha)
             else:  # (the songs)
                 songs, train_songs, frame, classes, _ = data
@@ -85,4 +88,4 @@ if __name__ == "__main__":
         raise ValueError(f"BACHUE_STUDY_RULE={HPO_RULE}: a rule and a selection, <rule>:<selection> (all the "
                          "monomials, <rule>:2, and the rules on the states: bachue.hpo.learning_rules_study)")
     run_study(sys.argv[1], int(sys.argv[2]), objective_of_selection(HPO_RULE),
-              lambda trial: f"readout {trial.user_attrs['readout_rule']}", tasks=("next_phrase", "classification"))
+              lambda trial: f"readout {trial.user_attrs['readout_rule']}", tasks=("next_phrase", "classification", "forecasting"))

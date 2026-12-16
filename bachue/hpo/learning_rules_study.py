@@ -43,7 +43,7 @@ from bachue.datasets.benchmarks import instance_data
 from bachue.hpo.studies import CV_SEED, FOLD_SEED, reservoir_parameters, run_study
 from bachue.models.product_selection import RIDGES_STD
 from bachue.models.readout_rules.training import SOLVED_RULES, normalized, rule_inputs, rule_order, selected_rows, trained
-from bachue.models.reservoirs import build
+from bachue.models.reservoirs import build, states
 from bachue.settings import HPO_RULE, N_FOLDS, RULE_NORMALIZATION, STUDY_MAX_EPOCHS, TASK, env
 from bachue.tasks.next_phrase import BASE_READOUT, song_data
 
@@ -130,10 +130,11 @@ def accuracy_counts(scores, true, classes):
         return int((classes[np.nan_to_num(scores, nan=-np.inf).argmax(axis=1)] == true).sum())
 
 
-def configuration_counts(tasks, all_rows, all_states, fit, val, true, classes, fold, moments=None):
+def configuration_counts(tasks, all_rows, all_states, fit, val, true, classes, fold, moments=None, score=None):
     """{(label, configuration, epochs): correct predictions on the songs val} of the configurations tasks [(label,
     configuration index, hyperparameters, epochs)] trained on the songs fit (one process: the ridge configurations of
-    a label together, their generalized readout fitted once)."""
+    a label together, their generalized readout fitted once); score(outputs on the songs val): the value instead of
+    the correct predictions (the forecasting tasks: -NRMSE)."""
     correct = {}
     for label, c, hyper, epochs in tasks:
         rule, order, selection = rule_inputs(label)
@@ -145,7 +146,8 @@ def configuration_counts(tasks, all_rows, all_states, fit, val, true, classes, f
             rows, states = normalized(hyper, all_rows, all_states, fit)
             X_val = np.vstack([states[w] for w in val])
         for epoch, node in trained(rule, hyper, rows, fit, rng, epochs, order, bool(selection)):
-            correct[(label, c, epoch)] = accuracy_counts(node.run(X_val), true, classes)
+            outputs = node.run(X_val)
+            correct[(label, c, epoch)] = score(outputs) if score else accuracy_counts(outputs, true, classes)
     return correct
 
 
@@ -240,6 +242,43 @@ def choose_on_instances(model, params, size, data, rules, rate=None, max_epochs=
     return chosen, curves
 
 
+def choose_on_series(model, params, size, data, rules, rate=None, max_epochs=MAX_EPOCHS, noise=None, alpha=None):
+    """({rule: (hyperparameters with "epochs", -NRMSE of the cross-validation)}, -NRMSE of each configuration and
+    number of epochs) on the train steps of a forecasting task (bachue.tasks.forecasting.task_data): the state at each
+    step, the N_FOLDS contiguous blocks of bachue.tasks.forecasting.folds (reservoirs of fold k drawn with the seed
+    CV_SEED + k, their HAG learning on chunks of the fitted steps), the configurations of label_configurations(rule,
+    rate, max_epochs, noise, alpha), the score of a fold its -NRMSE (the mean of the folds)."""
+    from functools import partial
+
+    from bachue.tasks.forecasting import TRAIN, folds, pretrain_of, rows_of, score
+    scores = {}
+    for k, (fit_chunks, val_chunks) in enumerate(folds()):
+        np.random.seed(CV_SEED + k)
+        reservoirs = build(model, params, size, pretrain_of(data, fit_chunks))
+        all_rows, all_states = rows_of(states(reservoirs, [data["inputs"][:TRAIN]])[0], data, fit_chunks + val_chunks)
+        fit, val = [a for a, _ in fit_chunks], [a for a, _ in val_chunks]
+        true = np.vstack([all_rows[c][1] for c in val])
+        groups = []  # (the configurations of a solved rule together, one group per configuration of the online rules)
+        for label in rules:
+            tasks = [(label, c, hyper, epochs) for c, (hyper, epochs)
+                     in enumerate(label_configurations(label, rate, max_epochs, noise, alpha))]
+            groups += [tasks] if rule_order(label)[0] in SOLVED_RULES else [[task] for task in tasks]
+        for fold_scores in Parallel(n_jobs=min(JOBS, len(groups)))(
+                delayed(configuration_counts)(tasks, all_rows, all_states, fit, val, None, None, k, None,
+                                              partial(score, targets=true))
+                for tasks in groups):
+            for key, value in fold_scores.items():
+                scores[key] = scores.get(key, 0.0) + value / N_FOLDS
+    chosen = {}
+    for rule in rules:
+        (_, c, epoch), value = max(((key, value) for key, value in scores.items() if key[0] == rule),
+                                   key=lambda item: item[1])
+        chosen[rule] = (dict(label_configurations(rule, rate, max_epochs, noise, alpha)[c][0], epochs=epoch), value)
+    curves = pd.DataFrame([dict(rule=rule, **label_configurations(rule, rate, max_epochs, noise, alpha)[c][0], epochs=epoch,
+                                cv_nrmse=-value) for (rule, c, epoch), value in scores.items()])
+    return chosen, curves
+
+
 def objective_of_rule(rule):
     """objective_of of bachue.hpo.studies.run_study for the rule (a label of bachue.models.readout_rules.training), on
     the songs (the next phrase: the readout "last" -> "last") or on the instances of a classification dataset (the
@@ -252,7 +291,9 @@ def objective_of_rule(rule):
             rate = trial.suggest_float("readout:rate", *RULE_RATES[base], log=True) if base in RULE_RATES else None
             noise = trial.suggest_float("readout:noise", *RULE_NOISES[base], log=True) if base in RULE_NOISES else None
             alpha = trial.suggest_float("readout:alpha", *RULE_ALPHAS[base], log=True) if base in RULE_ALPHAS else None
-            if len(data) == 2:  # (the instances of a classification dataset, bachue.hpo.studies.instances_data)
+            if TASK == "forecasting":  # (the steps of a forecasting task, bachue.hpo.studies.series_data: -NRMSE)
+                chosen, _ = choose_on_series(model, params, size, data[0], [rule], rate, HPO_MAX_EPOCHS, noise, alpha)
+            elif len(data) == 2:  # (the instances of a classification dataset, bachue.hpo.studies.instances_data)
                 chosen, _ = choose_on_instances(model, params, size, data[0], [rule], rate, HPO_MAX_EPOCHS, noise, alpha)
             else:  # (the songs, bachue.hpo.studies.next_phrase_data)
                 songs, train_songs, frame, classes, _ = data
@@ -268,10 +309,10 @@ def objective_of_rule(rule):
 if __name__ == "__main__":
     # ("ridge", the linear ridge readout: only on the instances of a classification dataset; on the songs it is the
     # readout of bachue.hpo.readout_window_study)
-    rules = RULES + (("ridge",) if TASK == "classification" else ())
+    rules = RULES + (("ridge",) if TASK in ("classification", "forecasting") else ())
     if HPO_RULE not in rules:
         raise ValueError(f"BACHUE_STUDY_RULE={HPO_RULE}: one of {rules} (on selected products: "
                          "bachue.hpo.partial_order2_study; the linear ridge readout on the songs: "
                          "bachue.hpo.readout_window_study)")
     run_study(sys.argv[1], int(sys.argv[2]), objective_of_rule(HPO_RULE),
-              lambda trial: f"readout {trial.user_attrs['readout_rule']}", tasks=("next_phrase", "classification"))
+              lambda trial: f"readout {trial.user_attrs['readout_rule']}", tasks=("next_phrase", "classification", "forecasting"))
