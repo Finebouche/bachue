@@ -1,5 +1,6 @@
 """
-Figure of the studies of the rules on selected products (bachue.hpo.partial_order2_study):
+Figure of the studies of the rules on selected products (bachue.hpo.partial_order2_study), on the datasets of
+classification (accuracy) and the forecasting tasks (NRMSE, with the references NG-RC and Volterra):
 visualisations/résultats/regles_et_selections.html, the best cross-validation accuracy of each study by selection and
 by rule, for a dataset, a reservoir, a size and a leak chosen in the page; a study with less than N_TRIALS completed
 trials is drawn with a dashed outline. Its two references, for the rules RULES of the page:
@@ -48,8 +49,17 @@ OUTPUTS = {"marron1": 29, "japanese_vowels": 9, "insect_sound": 10}
 # "[next_phrase_calls_|<dataset>_][leak_]<rule>-<selection>_<model>_<size>" (bachue.settings.STUDY_PREFIX, rule_tag),
 # and the studies on the states alone, "[leak_][<rule>_]<model>_<size>" (without rule: the ridge readout)
 MODEL = "|".join(PURE_MODELS)
-# the forecasting tasks (bachue.tasks.forecasting), scored by their NRMSE: not in this page
+# the forecasting tasks (bachue.tasks.forecasting), scored by their NRMSE (lower is better; the studies maximize
+# -NRMSE): their values in the page are NRMSE, not accuracies in % (DATA.metrics), with 4 significant digits
 FORECASTING = {re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", name).lower() for name in FORECASTING_TASKS}
+
+
+def score_of(dataset, value):
+    """Value of the page of a study or an evaluation: the accuracy in % (2 decimals), or the NRMSE of a forecasting
+    task (value: -NRMSE for a study, NRMSE for an evaluation; 4 significant digits)."""
+    if value is None:
+        return None
+    return float(f"{abs(value):.4g}") if dataset in FORECASTING else round(100 * value, 2)
 SELECTED = re.compile(rf"^(?P<leak>leak_)?(?P<rule>[^-]+)-(?P<selection>.+)_(?P<model>{MODEL})_(?P<size>\d+)$")
 STATES = re.compile(rf"^(?P<leak>leak_)?(?:(?P<rule>[a-z_]+?)_)?(?P<model>{MODEL})_(?P<size>\d+)$")
 
@@ -83,8 +93,6 @@ def read_studies(known=()):
         folder = OUTPUTS_DIR / kind / "hpo"
         for database in sorted(folder.glob("*.sqlite3")) + sorted(folder.glob("parts/*/*/*.sqlite3")):
             dataset = database.name.removesuffix("_db.sqlite3")
-            if dataset in FORECASTING:  # (scored by their NRMSE, not an accuracy: not in this page)
-                continue
             connection = sqlite3.connect(f"file:{database}?mode=ro", uri=True)  # (read-only: no file created)
             try:
                 rows = list(connection.execute(QUERY))
@@ -97,32 +105,46 @@ def read_studies(known=()):
                 described = study_of(kind, name.removeprefix("next_phrase_calls_").removeprefix(f"{dataset}_"))
                 if described is None:
                     continue
-                study = [dataset] + described + [None if best is None else round(100 * best, 2), done]
+                study = [dataset] + described + [score_of(dataset, best), done]
                 if done >= studies.get(tuple(study[:6]), study)[7]:
                     studies[tuple(study[:6])] = study
+    # the references without reservoir of the forecasting tasks (NG-RC, Volterra: bachue.performances.forecasting_baselines,
+    # their hyperparameters chosen on a grid, no Optuna study): their NRMSE of the cross-validation, as a complete study
+    for database in databases():
+        connection = sqlite3.connect(f"file:{database}?mode=ro", uri=True)
+        rows = connection.execute("""select dataset, selection, size, json_extract(metrics, '$.cv_nrmse') from evaluations
+                                     where model = 'none' and json_extract(metrics, '$.cv_nrmse') is not null""").fetchall()
+        connection.close()
+        for dataset, selection, size, cv_nrmse in rows:
+            studies[(dataset, 0, "ridge", selection, "none", size)] = [dataset, 0, "ridge", selection, "none", size,
+                                                                       score_of(dataset, cv_nrmse), N_TRIALS]
     return dict(date=datetime.now().strftime("%Y-%m-%d %H:%M"), n_trials=N_TRIALS, rows=ROWS, outputs=OUTPUTS,
-                test_rows=TEST_ROWS, studies=sorted(studies.values()))
+                test_rows=TEST_ROWS, metrics={dataset: "nrmse" for dataset in sorted(FORECASTING)},
+                studies=sorted(studies.values()))
 
 
 def read_tests(known=()):
     """[[dataset, leak, rule, selection, model, size, mean test accuracy, seeds, standard deviation over the seeds]]
-    of the final evaluations of the studies (accuracies in %), and of the tests known (read elsewhere: the one with
+    of the final evaluations of the studies (accuracies in %; the NRMSE of a forecasting task), and of the tests known (read elsewhere: the one with
     more seeds kept). Read from the databases of the evaluations (bachue.analysis.evaluations): each rule on the
     reservoirs of its own studies (own), the readout "last" -> "last"."""
     tests = {tuple(test[:6]): test for test in known}
     for database in databases():
         connection = sqlite3.connect(f"file:{database}?mode=ro", uri=True)
-        rows = connection.execute("""select dataset, leak, rule, selection, model, size, group_concat(accuracy)
-                                     from evaluations where own and readout = 'last' and accuracy is not null
+        rows = connection.execute("""select dataset, leak, rule, selection, model, size,
+                                     group_concat(coalesce(accuracy, json_extract(metrics, '$.nrmse')))
+                                     from evaluations where own and readout = 'last'
+                                     and coalesce(accuracy, json_extract(metrics, '$.nrmse')) is not null
                                      group by dataset, leak, rule, selection, model, size, study""").fetchall()
         connection.close()
         for *key, accuracies in rows:
             if key[2] not in RULES or (key[4] not in PURE_MODELS and key[4] != "none"):
                 continue
-            values = [100 * float(value) for value in accuracies.split(",")]
+            values = [(1 if key[0] in FORECASTING else 100) * float(value) for value in accuracies.split(",")]
             mean = sum(values) / len(values)
             deviation = math.sqrt(sum((v - mean) ** 2 for v in values) / (len(values) - 1)) if len(values) > 1 else 0.0
-            test = key + [round(mean, 2), len(values), round(deviation, 2)]
+            digits = (lambda x: float(f"{x:.4g}")) if key[0] in FORECASTING else (lambda x: round(x, 2))
+            test = key + [digits(mean), len(values), digits(deviation)]
             if test[7] >= tests.get(tuple(key), test)[7]:
                 tests[tuple(key)] = test
     return sorted(tests.values())

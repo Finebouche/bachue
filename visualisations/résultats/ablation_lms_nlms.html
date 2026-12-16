@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ablation de LMS et NLMS</title>
+<style>
+:root{--text-primary:#0b0b0b;--text-secondary:#52514e;--text-muted:#898781;--bg:#fcfcfb;--panel:#f1efe8;--border:#c3c2b7;--grid:#e1e0d9;--font-mono:ui-monospace,Menlo,Consolas,monospace}
+@media (prefers-color-scheme: dark){:root{--text-primary:#f0efec;--text-secondary:#c3c2b7;--text-muted:#898781;--bg:#151515;--panel:#222220;--border:#383835;--grid:#2e2e2c}}
+body{background:var(--bg);color:var(--text-primary);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;margin:0;padding:24px 16px}
+main{max-width:980px;margin:0 auto}
+h1{font-size:20px;font-weight:500;margin:0 0 6px}
+h2{font-size:15px;font-weight:500;margin:22px 0 8px}
+p.note{font-size:13px;color:var(--text-secondary);line-height:1.5;margin:0 0 12px}
+.panel{background:var(--panel);border-radius:12px;padding:16px 20px;margin:0 0 16px}
+.ct{display:flex;flex-wrap:wrap;gap:12px 16px;margin:0 0 10px}
+.ct label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--text-secondary)}
+select{font:inherit;font-size:14px;color:var(--text-primary);background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:5px 8px;min-width:140px}
+.lg{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:12px;color:var(--text-secondary);margin:0 0 6px}
+.lg span{display:flex;align-items:center;gap:5px}.lg i{display:inline-block;width:10px;height:10px;border-radius:50%}
+svg text{font-size:11px;fill:var(--text-secondary);font-family:system-ui,-apple-system,sans-serif}
+svg text.big{font-size:12px;fill:var(--text-primary)}
+.tw{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:12.5px}
+th,td{padding:4px 8px;text-align:right;border-bottom:1px solid var(--grid);white-space:nowrap}
+th{font-weight:500;color:var(--text-secondary)}
+td.l,th.l{text-align:left}
+td.m{color:var(--text-muted)}
+code{font-family:var(--font-mono);font-size:12px}
+ul.notes{margin:0;padding-left:20px}
+ul.notes li{font-size:13px;color:var(--text-secondary);line-height:1.5;margin:0 0 4px}
+</style>
+</head>
+<body><style id="home-link-style">.home-link{display:inline-flex;vertical-align:-0.08em;margin-right:.4em;color:inherit;text-decoration:none}@media print{.home-link{display:none}}</style>
+<main>
+<h1><a class="home-link" href="../index.html" title="Index des visualisations" aria-label="Index des visualisations"><svg viewBox="0 0 24 24" width="0.92em" height="0.92em" aria-hidden="true"><path d="M12 2.8 2 11.4h2.8V21h5.4v-6.2h3.6V21h5.4v-9.6H22z" fill="currentColor"/></svg></a>Ablation de LMS et NLMS</h1>
+<p class="note">Trois variantes de chaque règle en ligne, chacune avec ses propres études (des réservoirs optimisés pour elle, 400 essais) : <b>standard</b>, les états standardisés et au plus 3 000 époques ; <b>centré seulement</b>, les états centrés mais pas mis à l'échelle, pour mesurer le rôle de la standardisation ; <b>10 000 époques</b>, les états standardisés et un budget d'époques plus large, pour savoir si les règles avaient convergé. NLMS divise son pas par la norme de l'état : il ne devrait pas dépendre de l'échelle des états, LMS si. <span id="date"></span></p>
+<div class="panel">
+<div class="ct">
+<label>Jeu de données<select id="dataset"></select></label>
+<label>Score<select id="score"><option value="test">test, moyenne sur 10 graines</option><option value="cv">meilleure validation croisée</option></select></label>
+</div>
+<div class="lg" id="legend"></div>
+<div id="chart"></div>
+<p class="note" id="summary"></p>
+</div>
+<h2>Tableau</h2>
+<p class="note">Une ligne par règle, fuite et variante : la moyenne des quatre réservoirs purs de 500 neurones, puis chaque réservoir. « Époques » : le nombre d'époques choisi par la validation croisée de l'évaluation finale (le plafond de la variante, s'il est atteint, suggère une règle qui n'a pas convergé).</p>
+<div class="tw"><table id="table"><thead></thead><tbody></tbody></table></div>
+<h2>Sources</h2>
+<ul class="notes">
+<li>Les études : <code>outputs/learning_rules/hpo/&lt;dataset&gt;_db.sqlite3</code> (variantes <code>-center</code> et <code>-e10000</code> dans le nom des études) ; les évaluations : les bases <code>outputs/&lt;type d'étude&gt;/performances/&lt;dataset&gt;_db.sqlite3</code>. Page régénérée par <code>python -m bachue.analysis.ablation_page</code>.</li>
+</ul>
+</main>
+<script id="data" type="application/json">
+{"date":"2026-12-16 14:56","n_trials":400,"columns":["dataset","rule","leak","variant","model","cv","trials","test","std","seeds","epochs"],"rows":[["insect_sound","lms",0,"center","mean_hag",64.93,415,null,null,0,null],
+["insect_sound","lms",0,"center","random_ee",62.05,415,null,null,0,null],
+["insect_sound","lms",0,"center","random_ei",68.1,415,null,null,0,null],
+["insect_sound","lms",0,"center","var_hag",64.4,415,null,null,0,null],
+["insect_sound","lms",0,"e10000","mean_hag",66.92,421,null,null,0,null],
+["insect_sound","lms",0,"e10000","random_ee",64.25,421,null,null,0,null],
+["insect_sound","lms",0,"e10000","var_hag",65.76,421,null,null,0,null],
+["insect_sound","lms",0,"standard","mean_hag",66.11,421,66.29,0.25,10,3000],
+["insect_sound","lms",0,"standard","random_ee",63.47,421,63.79,0.26,10,3000],
+["insect_sound","lms",0,"standard","random_ei",68.36,421,68.21,0.18,10,3000],
+["insect_sound","lms",0,"standard","var_hag",65.2,421,65.34,0.17,10,3000],
+["insect_sound","lms",1,"center","mean_hag",63.26,415,null,null,0,null],
+["insect_sound","lms",1,"center","random_ee",62.86,415,null,null,0,null],
+["insect_sound","lms",1,"center","random_ei",68.41,415,null,null,0,null],
+["insect_sound","lms",1,"center","var_hag",62.87,415,null,null,0,null],
+["insect_sound","lms",1,"standard","mean_hag",65.66,421,65.5,0.67,10,3000],
+["insect_sound","lms",1,"standard","random_ee",63.2,421,62.86,0.1,10,100],
+["insect_sound","lms",1,"standard","random_ei",68.17,421,68.19,0.39,10,3000],
+["insect_sound","lms",1,"standard","var_hag",65.37,421,65.66,0.25,10,3000],
+["insect_sound","nlms",0,"center","mean_hag",65.1,415,null,null,0,null],
+["insect_sound","nlms",0,"center","random_ee",61.75,415,null,null,0,null],
+["insect_sound","nlms",0,"center","random_ei",67.93,415,null,null,0,null],
+["insect_sound","nlms",0,"center","var_hag",64.41,415,null,null,0,null],
+["insect_sound","nlms",0,"e10000","var_hag",65.05,421,null,null,0,null],
+["insect_sound","nlms",0,"standard","mean_hag",65.65,421,65.49,0.25,10,3000],
+["insect_sound","nlms",0,"standard","random_ee",64.02,421,64.6,0.22,10,3000],
+["insect_sound","nlms",0,"standard","random_ei",68.2,421,67.88,0.26,10,3000],
+["insect_sound","nlms",0,"standard","var_hag",64.54,421,64.5,0.22,10,3000],
+["insect_sound","nlms",1,"standard","mean_hag",64.82,421,65.18,0.41,10,3000],
+["insect_sound","nlms",1,"standard","random_ee",64.84,421,64.4,0.47,10,3000],
+["insect_sound","nlms",1,"standard","random_ei",68.72,421,68.96,0.23,10,3000],
+["insect_sound","nlms",1,"standard","var_hag",63.42,421,63.7,0.13,10,3000],
+["japanese_vowels","lms",0,"center","mean_hag",98.52,415,null,null,0,null],
+["japanese_vowels","lms",0,"center","random_ee",94.81,415,null,null,0,null],
+["japanese_vowels","lms",0,"center","random_ei",97.78,421,null,null,0,null],
+["japanese_vowels","lms",0,"center","var_hag",98.52,414,null,null,0,null],
+["japanese_vowels","lms",0,"e10000","mean_hag",99.26,413,null,null,0,null],
+["japanese_vowels","lms",0,"e10000","random_ee",95.19,415,null,null,0,null],
+["japanese_vowels","lms",0,"e10000","random_ei",97.78,421,null,null,0,null],
+["japanese_vowels","lms",0,"e10000","var_hag",98.89,415,null,null,0,null],
+["japanese_vowels","lms",0,"standard","mean_hag",98.15,418,97.65,0.13,10,3000],
+["japanese_vowels","lms",0,"standard","random_ee",94.44,420,95.41,0.31,10,300],
+["japanese_vowels","lms",0,"standard","random_ei",97.41,419,97.35,0.81,10,300],
+["japanese_vowels","lms",0,"standard","var_hag",98.89,421,98.68,0.37,10,3000],
+["japanese_vowels","lms",1,"center","mean_hag",98.52,413,null,null,0,null],
+["japanese_vowels","lms",1,"center","random_ee",96.67,415,null,null,0,null],
+["japanese_vowels","lms",1,"center","random_ei",97.78,414,null,null,0,null],
+["japanese_vowels","lms",1,"center","var_hag",98.52,415,null,null,0,null],
+["japanese_vowels","lms",1,"e10000","mean_hag",99.26,419,null,null,0,null],
+["japanese_vowels","lms",1,"e10000","random_ee",98.15,409,null,null,0,null],
+["japanese_vowels","lms",1,"e10000","random_ei",98.52,414,null,null,0,null],
+["japanese_vowels","lms",1,"e10000","var_hag",98.52,420,null,null,0,null],
+["japanese_vowels","lms",1,"standard","mean_hag",99.26,421,98.32,0.33,10,3000],
+["japanese_vowels","lms",1,"standard","random_ee",97.04,421,97.27,1.17,10,3000],
+["japanese_vowels","lms",1,"standard","random_ei",98.52,420,97.68,0.59,10,300],
+["japanese_vowels","lms",1,"standard","var_hag",98.89,420,98.89,0.3,10,3000],
+["japanese_vowels","nlms",0,"center","mean_hag",98.52,412,null,null,0,null],
+["japanese_vowels","nlms",0,"center","random_ee",94.44,419,null,null,0,null],
+["japanese_vowels","nlms",0,"center","random_ei",97.78,414,null,null,0,null],
+["japanese_vowels","nlms",0,"center","var_hag",97.78,414,null,null,0,null],
+["japanese_vowels","nlms",0,"e10000","mean_hag",98.89,419,null,null,0,null],
+["japanese_vowels","nlms",0,"e10000","random_ee",93.7,421,null,null,0,null],
+["japanese_vowels","nlms",0,"e10000","random_ei",97.41,420,null,null,0,null],
+["japanese_vowels","nlms",0,"e10000","var_hag",98.15,421,null,null,0,null],
+["japanese_vowels","nlms",0,"standard","mean_hag",98.15,419,96.14,0.79,10,3000],
+["japanese_vowels","nlms",0,"standard","random_ee",93.33,420,93.11,0.19,10,100],
+["japanese_vowels","nlms",0,"standard","random_ei",97.41,422,96.86,0.63,10,30],
+["japanese_vowels","nlms",0,"standard","var_hag",98.52,423,96.89,0.48,10,3000],
+["japanese_vowels","nlms",1,"center","mean_hag",98.52,420,null,null,0,null],
+["japanese_vowels","nlms",1,"center","random_ee",95.93,411,null,null,0,null],
+["japanese_vowels","nlms",1,"center","random_ei",97.78,411,null,null,0,null],
+["japanese_vowels","nlms",1,"center","var_hag",97.41,413,null,null,0,null],
+["japanese_vowels","nlms",1,"e10000","mean_hag",98.89,421,null,null,0,null],
+["japanese_vowels","nlms",1,"e10000","random_ee",97.04,420,null,null,0,null],
+["japanese_vowels","nlms",1,"e10000","random_ei",98.52,421,null,null,0,null],
+["japanese_vowels","nlms",1,"e10000","var_hag",98.89,420,null,null,0,null],
+["japanese_vowels","nlms",1,"standard","mean_hag",98.15,420,97.59,0.3,10,3000],
+["japanese_vowels","nlms",1,"standard","random_ee",97.41,420,98.35,0.39,10,3000],
+["japanese_vowels","nlms",1,"standard","random_ei",98.52,421,98.19,0.4,10,1000],
+["japanese_vowels","nlms",1,"standard","var_hag",98.89,419,98.0,0.51,10,3000],
+["marron1","lms",0,"center","mean_hag",72.69,415,71.34,0.92,10,3000],
+["marron1","lms",0,"center","random_ee",65.03,415,64.04,0.86,10,3000],
+["marron1","lms",0,"center","random_ei",80.08,415,63.17,30.47,10,3000],
+["marron1","lms",0,"center","var_hag",71.47,415,69.82,0.73,10,3000],
+["marron1","lms",0,"e10000","mean_hag",75.18,415,74.0,0.41,10,10000],
+["marron1","lms",0,"e10000","random_ee",70.33,421,43.24,32.78,10,10000],
+["marron1","lms",0,"e10000","random_ei",80.75,421,71.76,21.17,10,10000],
+["marron1","lms",0,"e10000","var_hag",78.36,415,76.95,0.41,10,10000],
+["marron1","lms",0,"standard","mean_hag",73.61,421,72.35,0.45,10,3000],
+["marron1","lms",0,"standard","random_ee",69.11,421,67.36,0.63,10,3000],
+["marron1","lms",0,"standard","random_ei",79.91,421,75.07,1.52,10,3000],
+["marron1","lms",0,"standard","var_hag",76.03,421,75.22,0.37,10,3000],
+["marron1","lms",1,"center","mean_hag",76.22,416,75.32,0.83,10,3000],
+["marron1","lms",1,"center","random_ee",75.36,415,75.25,0.67,10,3000],
+["marron1","lms",1,"center","random_ei",81.11,415,80.09,0.63,10,3000],
+["marron1","lms",1,"center","var_hag",75.98,415,73.93,0.91,10,3000],
+["marron1","lms",1,"e10000","mean_hag",77.3,421,76.7,0.27,10,10000],
+["marron1","lms",1,"e10000","random_ee",77.68,421,77.06,0.44,10,10000],
+["marron1","lms",1,"e10000","random_ei",82.08,421,80.78,0.33,10,10000],
+["marron1","lms",1,"e10000","var_hag",77.74,421,76.62,0.63,10,3000],
+["marron1","lms",1,"standard","mean_hag",77.33,421,76.24,0.62,10,3000],
+["marron1","lms",1,"standard","random_ee",76.43,421,76.09,0.85,10,3000],
+["marron1","lms",1,"standard","random_ei",80.87,421,56.62,35.38,10,3000],
+["marron1","lms",1,"standard","var_hag",78.31,421,76.78,0.38,10,3000],
+["marron1","nlms",0,"center","mean_hag",76.26,415,74.69,1.03,10,3000],
+["marron1","nlms",0,"center","random_ee",70.05,415,68.03,1.09,10,3000],
+["marron1","nlms",0,"center","random_ei",80.12,416,77.81,0.35,10,3000],
+["marron1","nlms",0,"center","var_hag",77.88,415,76.55,0.67,10,3000],
+["marron1","nlms",0,"e10000","mean_hag",76.85,421,75.94,0.72,10,10000],
+["marron1","nlms",0,"e10000","random_ee",72.66,421,72.55,0.78,10,10000],
+["marron1","nlms",0,"e10000","random_ei",81.03,415,78.73,0.54,10,10000],
+["marron1","nlms",0,"e10000","var_hag",76.04,421,75.76,0.56,10,10000],
+["marron1","nlms",0,"standard","mean_hag",76.24,421,75.45,0.46,10,3000],
+["marron1","nlms",0,"standard","random_ee",68.94,421,68.02,0.66,10,3000],
+["marron1","nlms",0,"standard","random_ei",80.49,421,77.71,1.45,10,3000],
+["marron1","nlms",0,"standard","var_hag",76.45,421,76.07,0.76,10,3000],
+["marron1","nlms",1,"center","mean_hag",75.9,415,75.0,0.75,10,3000],
+["marron1","nlms",1,"center","random_ee",75.62,415,74.99,0.91,10,3000],
+["marron1","nlms",1,"center","random_ei",81.7,415,80.57,0.39,10,3000],
+["marron1","nlms",1,"center","var_hag",77.03,415,76.22,0.44,10,3000],
+["marron1","nlms",1,"e10000","mean_hag",77.63,421,77.06,0.44,10,10000],
+["marron1","nlms",1,"e10000","random_ee",77.86,421,null,null,0,null],
+["marron1","nlms",1,"e10000","random_ei",82.71,421,null,null,0,null],
+["marron1","nlms",1,"e10000","var_hag",78.41,421,null,null,0,null],
+["marron1","nlms",1,"standard","mean_hag",74.69,421,73.36,0.8,10,3000],
+["marron1","nlms",1,"standard","random_ee",73.85,421,73.46,0.41,10,3000],
+["marron1","nlms",1,"standard","random_ei",81.73,421,79.82,0.65,10,3000],
+["marron1","nlms",1,"standard","var_hag",77.06,421,76.27,0.61,10,3000]]}
+</script>
+<script>
+const D = JSON.parse(document.getElementById('data').textContent);
+const C = Object.fromEntries((D.columns || []).map((c, i) => [c, i]));
+const ROWS = (D.rows || []).map(r => Object.fromEntries(Object.entries(C).map(([c, i]) => [c, r[i]])));
+const $ = id => document.getElementById(id);
+const VARIANTS = [['center', 'centré seulement', '#f59e0b'], ['standard', 'standard (standardisé, 3 000 époques)', '#2563eb'], ['e10000', 'standardisé, 10 000 époques', '#16a34a']];
+const GROUPS = [['lms', 0, 'LMS, sans fuite'], ['lms', 1, 'LMS, avec fuite'], ['nlms', 0, 'NLMS, sans fuite'], ['nlms', 1, 'NLMS, avec fuite']];
+const MODELS = ['mean_hag', 'var_hag', 'random_ee', 'random_ei'];
+const NAMES = {marron1: 'marron1', japanese_vowels: 'JapaneseVowels', insect_sound: 'InsectSound'};
+const fr = (x, d = 1) => x === null || x === undefined ? '' : x.toFixed(d).replace('.', ',');
+$('date').textContent = D.date ? `Relevé du ${D.date}.` : '';
+const datasets = [...new Set(ROWS.map(r => r.dataset))].sort((a, b) => Object.keys(NAMES).indexOf(a) - Object.keys(NAMES).indexOf(b));
+$('dataset').innerHTML = datasets.map(d => `<option value="${d}">${NAMES[d] || d}</option>`).join('');
+$('legend').innerHTML = VARIANTS.map(([, name, c]) => `<span><i style="background:${c}"></i>${name}</span>`).join('') + '<span>petits points : chaque réservoir ; trait : leur moyenne</span>';
+
+function cell(dataset, rule, leak, variant) {
+  const key = $('score').value === 'test' ? 'test' : 'cv';
+  const rows = ROWS.filter(r => r.dataset === dataset && r.rule === rule && r.leak === leak && r.variant === variant);
+  const values = MODELS.map(m => { const r = rows.find(r => r.model === m); return r && r[key] !== null ? r[key] : null; });
+  const present = values.filter(v => v !== null);
+  return {rows, values, mean: present.length ? present.reduce((a, b) => a + b, 0) / present.length : null, n: present.length};
+}
+
+function draw() {
+  const dataset = $('dataset').value;
+  const cells = GROUPS.map(([rule, leak]) => VARIANTS.map(([variant]) => cell(dataset, rule, leak, variant)));
+  const all = cells.flat().flatMap(c => c.values).filter(v => v !== null);
+  const lo = all.length ? Math.floor(Math.min(...all) - 1) : 0, hi = all.length ? Math.ceil(Math.max(...all) + 1) : 100;
+  const W = 940, H = 340, L = 50, R = 10, T = 18, B = 46, slot = (W - L - R) / GROUPS.length;
+  const y = v => T + (hi - v) / (hi - lo) * (H - T - B);
+  let s = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Ablation de LMS et NLMS">`;
+  const step = hi - lo > 20 ? 5 : hi - lo > 8 ? 2 : 1;
+  for (let v = Math.ceil(lo / step) * step; v <= hi; v += step)
+    s += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--grid)"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${v}</text>`;
+  GROUPS.forEach(([, , label], g) => {
+    const x0 = L + slot * g;
+    s += `<text class="big" x="${x0 + slot / 2}" y="${H - 14}" text-anchor="middle">${label}</text>`;
+    VARIANTS.forEach(([, , color], v) => {
+      const c = cells[g][v], x = x0 + slot * (v + 1) / 4;
+      c.values.forEach((value, m) => { if (value !== null) s += `<circle cx="${x + (m - 1.5) * 7}" cy="${y(value)}" r="3.2" fill="${color}" opacity="0.55"><title>${MODELS[m]} : ${fr(value)} %</title></circle>`; });
+      if (c.mean !== null) {
+        s += `<line x1="${x - 16}" x2="${x + 16}" y1="${y(c.mean)}" y2="${y(c.mean)}" stroke="${color}" stroke-width="3"/>`;
+        s += `<text x="${x}" y="${y(Math.max(...c.values.filter(v => v !== null))) - 8}" text-anchor="middle" fill="${color}">${fr(c.mean)}${c.n < 4 ? '*' : ''}</text>`;
+      }
+    });
+  });
+  $('chart').innerHTML = s + `<text x="${L}" y="12">${$('score').value === 'test' ? 'exactitude en test (%)' : 'meilleure exactitude de validation croisée (%)'}</text></svg>`;
+  const gain = (g, a, b) => { const x = cells[g][a].mean, z = cells[g][b].mean; return x === null || z === null ? null : z - x; };
+  const parts = GROUPS.map(([, , label], g) => {
+    const scaling = gain(g, 0, 1), budget = gain(g, 1, 2);
+    return `${label} : standardiser ${scaling === null ? '—' : (scaling >= 0 ? '+' : '') + fr(scaling)}, 10 000 époques ${budget === null ? '—' : (budget >= 0 ? '+' : '') + fr(budget)}`;
+  });
+  $('summary').textContent = `Écart des moyennes, en points : ${parts.join(' ; ')}. Un astérisque : moins de quatre réservoirs évalués.`;
+  const head = ['Règle', 'Fuite', 'Variante', 'Moyenne', ...MODELS, 'Essais', 'Graines', 'Époques'];
+  $('table').tHead.innerHTML = '<tr>' + head.map((h, i) => `<th class="${i < 3 ? 'l' : ''}">${h}</th>`).join('') + '</tr>';
+  $('table').tBodies[0].innerHTML = GROUPS.flatMap(([rule, leak], g) => VARIANTS.map(([variant, name], v) => {
+    const c = cells[g][v], rows = c.rows;
+    const trials = rows.map(r => r.trials).filter(x => x), seeds = rows.map(r => r.seeds).filter(x => x), epochs = rows.map(r => r.epochs).filter(x => x !== null);
+    return `<tr><td class="l">${rule.toUpperCase()}</td><td class="l">${leak ? 'avec' : 'sans'}</td><td class="l">${name}</td><td><b>${fr(c.mean)}</b></td>`
+      + c.values.map(x => `<td>${fr(x)}</td>`).join('')
+      + `<td class="m">${trials.length ? Math.min(...trials) + '–' + Math.max(...trials) : ''}</td><td class="m">${seeds.length ? Math.min(...seeds) + '–' + Math.max(...seeds) : ''}</td><td class="m">${epochs.join(', ')}</td></tr>`;
+  })).join('');
+}
+['dataset', 'score'].forEach(id => $(id).onchange = draw);
+draw();
+</script>
+</body>
+</html>
