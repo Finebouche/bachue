@@ -69,6 +69,8 @@ def selected_rows(selection, all_rows, fit, moments, seed):
     if _selected.get("key") != key:
         lengths = [len(all_rows[w][0]) for w in fit]
         groups = np.repeat(np.arange(len(fit)), lengths)
+        if moments is None and selection.startswith("pca_frames"):  # (rows at every step, a forecasting task: the
+            moments = (len(X), X.sum(axis=0), X.T @ X)               # frames are the rows themselves)
         F, inputs = Selection(X, Y, groups, moments, None, seed=seed).features(selection)
         bounds = np.cumsum([0] + lengths)
         _selected.update(key=key, value=({w: (F[bounds[i]:bounds[i + 1]], all_rows[w][1]) for i, w in enumerate(fit)}, inputs))
