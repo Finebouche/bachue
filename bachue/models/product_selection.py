@@ -234,7 +234,7 @@ class Selection:
             G -= c[None] * gain[:, None, None]
             residual -= np.outer(q, gain)
             Q = np.hstack([Q, q[:, None]])
-        self._ofr = tuple(np.array(chosen).T)
+        self._ofr = tuple(np.array(chosen, dtype=int).reshape(-1, 2).T)  # (no product left to add: none, the readout linear)
         return self._ofr
 
     def product_block(self, i):

@@ -146,3 +146,15 @@ def test_leverage_scores(selection):
     assert np.all(scores > 0) and np.all(scores < 1)
     a, b = selection.unit_pairs("leverage:7")
     assert len(set(zip(a, b))) == 7 and np.all(a <= b)
+
+
+def test_forward_orthogonal_regression_without_product():
+    # (a single unit of values ±1: its square is constant, so no product can be added and the readout stays linear)
+    rng = np.random.default_rng(0)
+    X = rng.choice([-1.0, 1.0], size=(200, 1))
+    Y = X + 0.1 * rng.normal(size=(200, 1))
+    selection = Selection(X, Y, np.zeros(200, dtype=int), None, rho_linear=1.0)
+    a, b = selection.unit_pairs("ofr:3")
+    assert len(a) == len(b) == 0
+    train, inputs = selection.features("ofr:3")
+    assert train.shape == (200, 1) and inputs(X[:5]).shape == (5, 1)
