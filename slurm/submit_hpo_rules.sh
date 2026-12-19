@@ -16,7 +16,7 @@
 #   [MAX_RUNNING=30] [EVALUATE=1] [AFTER=<job>] bash slurm/submit_hpo_rules.sh
 # (other rules of bachue.hpo.learning_rules_study: "partial_ridge", "uniform_ridge", ...; EVALUATE=0: the studies and their merge only,
 # without the final evaluations; AFTER: the studies start once this job has ended, e.g. the job array of other studies)
-# DATASETS: "marron1" (the next phrase of the canary songs), the forecasting tasks NARMA10, MackeyGlass84 and Lorenz63
+# DATASETS: "marron1" (the next phrase of the canary songs), the forecasting tasks NARMA10, MackeyGlass84, Lorenz63 and Lorenz63H20
 # (bachue.tasks.forecasting; their final evaluations: slurm/forecasting_evaluations.sh, not chained here) and classification datasets of hag ("JapaneseVowels": the
 # last state of each instance; its data in bachue/datasets/datasets/JapaneseVowels, downloaded before, the compute nodes having
 # no internet; their final evaluations: those of the rules on selected products "<rule>:<selection>" only). After the
@@ -49,7 +49,7 @@ ORDER=()
 if [ -n "${AFTER:-}" ]; then ORDER=(--dependency=afterany:$AFTER); fi
 cd "$(dirname "$0")/.."
 mkdir -p slurm/logs slurm/tasks
-FORECASTING="NARMA10 MackeyGlass84 Lorenz63"  # (bachue.settings.FORECASTING_TASKS)
+FORECASTING="NARMA10 MackeyGlass84 Lorenz63 Lorenz63H20"  # (bachue.settings.FORECASTING_TASKS)
 for dataset in "${DATASETS[@]}"; do
     if [ "$dataset" = marron1 ]; then
         if [ -z "$(find bachue/datasets/datasets/marron1/audio -name "*.wav" -print -quit)" ] || [ ! -f bachue/datasets/datasets/marron1/boundary_features_44100_no_floor.pkl ]; then

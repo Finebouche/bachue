@@ -63,7 +63,7 @@ def env(name, default=None):
 DATASET = env("BACHUE_DATASET", "marron1")
 SONGS = DATASET == "marron1"  # (the canary songs; otherwise a classification dataset of hag or a forecasting task)
 # the forecasting tasks of the benchmarks of reservoir computing (bachue.tasks.forecasting)
-FORECASTING_TASKS = ("NARMA10", "MackeyGlass84", "Lorenz63")
+FORECASTING_TASKS = ("NARMA10", "MackeyGlass84", "Lorenz63", "Lorenz63H20")
 # "boundaries" or "next_phrase" on the songs, "forecasting" on FORECASTING_TASKS, "classification" on the other datasets
 TASK = env("BACHUE_TASK", "boundaries") if SONGS else "forecasting" if DATASET in FORECASTING_TASKS else "classification"
 LEAK = TASK != "boundaries" and env("BACHUE_LEAKY_RESERVOIRS") == "1"

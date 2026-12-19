@@ -7,7 +7,10 @@ expansions on tasks other than the canary songs), BACHUE_DATASET one of bachue.s
     the start), integrated by Runge-Kutta 4 with a step of 0.1 and sampled every time unit, the target the value 84
     steps ahead (Jaeger & Haas 2004);
   - "Lorenz63": the Lorenz system (sigma = 10, rho = 28, beta = 8 / 3, from (1, 1, 1)) integrated by Runge-Kutta 4
-    with the step dt = 0.025 of Gauthier et al. (2021), the target the three coordinates one step ahead.
+    with the step dt = 0.025 of Gauthier et al. (2021), the target the three coordinates one step ahead;
+  - "Lorenz63H20": the same series, the target the three coordinates 20 steps ahead (0.5 time unit, about half the
+    Lyapunov time 1 / 0.906 of the system): one step ahead is too easy (a linear readout of the states reaches a
+    NRMSE of 1e-7).
 The series are integrated here, not by reservoirpy.datasets: the same values on every machine (reservoirpy 0.4.2 and
 0.4.3 give different Mackey-Glass and Lorenz series).
 Each series is the same for all the studies and evaluations (NARMA10: its inputs drawn with the seed SEED): TRAIN steps, the
@@ -35,7 +38,7 @@ TRAIN, TEST, WASHOUT = 10000, 2000, 500
 CHUNK = 100  # (steps of a row group of the readouts, and of a HAG pretraining instance)
 PRETRAIN = 50  # (chunks of the HAG learning: the first ones of the fitted steps)
 MAX_NRMSE = 10.0
-HORIZONS = {"NARMA10": 1, "MackeyGlass84": 84, "Lorenz63": 1}
+HORIZONS = {"NARMA10": 1, "MackeyGlass84": 84, "Lorenz63": 1, "Lorenz63H20": 20}
 TRANSIENT = 2000  # (steps discarded at the start of the generated series)
 
 
@@ -94,7 +97,7 @@ def series(name=DATASET):
         return u[TRANSIENT:TRANSIENT + n, None], y[TRANSIENT + horizon:TRANSIENT + n + horizon, None]
     if name == "MackeyGlass84":
         x = mackey_glass(TRANSIENT + n + horizon)
-    elif name == "Lorenz63":
+    elif name in ("Lorenz63", "Lorenz63H20"):
         x = lorenz(TRANSIENT + n + horizon)
     else:
         raise ValueError(f"{name}: one of {FORECASTING_TASKS}")
